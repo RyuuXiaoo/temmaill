@@ -13,7 +13,11 @@ export default async function handler(req, res) {
   }
   try {
     const r = await fetch('https://generator.email' + path, {
-      headers: { cookie: `surl=${domain}/${user}`, 'user-agent': UA },
+      headers: {
+        cookie: `embx=${encodeURIComponent(JSON.stringify([`${user}@${domain}`]))}; surl=${domain}/${user}`,
+        'user-agent': UA,
+        referer: 'https://generator.email/',
+      },
     });
     const html = await r.text();
     const part = html.split('mess_bodiyy')[1] || html.split('id="email-table"')[1] || '';

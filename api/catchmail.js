@@ -29,7 +29,7 @@ export default async function handler(req, res) {
     return res.status(502).json({
       error: {
         code: "proxy_error",
-        message: `Proxy error: ${err?.message || "Failed to reach Catchmail API"}`
+        message: `Proxy error: ${err?.message || "Failed to reach API"}`
       }
     });
   }

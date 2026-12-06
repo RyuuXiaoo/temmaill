@@ -1,327 +1,287 @@
-const DIRECT_API_BASE = "https://api.catchmail.io/api/v1";
-const PROXY_API_BASE = "/api/catchmail";
-const STORAGE_KEY = "catchmail_active_address";
-const MODE_STORAGE_KEY = "catchmail_request_mode";
+const DIRECT_API = "https://api.catchmail.io/api/v1";
+const PROXY_API = "/api/catchmail";
+const CUSTOM_DOMAIN = "xs-pedia.cyou";
+const STORAGE_ADDR = "pow_catchmail_addr";
 
 const usernameInput = document.getElementById("usernameInput");
 const domainSelect = document.getElementById("domainSelect");
-const customDomainGroup = document.getElementById("customDomainGroup");
-const customDomainInput = document.getElementById("customDomainInput");
-const modeSelect = document.getElementById("modeSelect");
-const activeEmailText = document.getElementById("activeEmailText");
-const randomBtn = document.getElementById("randomBtn");
-const applyBtn = document.getElementById("applyBtn");
 const copyBtn = document.getElementById("copyBtn");
+const linkBtn = document.getElementById("linkBtn");
+const randomBtn = document.getElementById("randomBtn");
 const refreshBtn = document.getElementById("refreshBtn");
-const autoRefreshCheckbox = document.getElementById("autoRefreshCheckbox");
-const feedbackBar = document.getElementById("feedbackBar");
-const messageCountEl = document.getElementById("messageCount");
-const lastSyncText = document.getElementById("lastSyncText");
+const activeEmailText = document.getElementById("activeEmailText");
+const statusDot = document.getElementById("statusDot");
+const statusText = document.getElementById("statusText");
+const noticeText = document.getElementById("noticeText");
+const inboxMeta = document.getElementById("inboxMeta");
 const messageListEl = document.getElementById("messageList");
-const messageReaderEl = document.getElementById("messageReader");
-const deleteMsgBtn = document.getElementById("deleteMsgBtn");
+const detailPanel = document.getElementById("messageDetailPanel");
+const backToListBtn = document.getElementById("backToListBtn");
+const tabHtmlBtn = document.getElementById("tabHtmlBtn");
+const tabTextBtn = document.getElementById("tabTextBtn");
+const deleteBtn = document.getElementById("deleteBtn");
+const detailSubject = document.getElementById("detailSubject");
+const detailFrom = document.getElementById("detailFrom");
+const detailDate = document.getElementById("detailDate");
+const detailTo = document.getElementById("detailTo");
+const detailBodyWrap = document.getElementById("detailBodyWrap");
+const detailAttachments = document.getElementById("detailAttachments");
 
-let currentAddress = "";
+let currentEmail = "";
 let messages = [];
-let selectedMessageId = null;
-let selectedMessageDetail = null;
-let activeBodyMode = "html";
-let pollTimer = null;
+let selectedId = null;
+let selectedDetail = null;
+let bodyMode = "html";
+let timer = null;
 
-function setFeedback(msg, type = "") {
-  feedbackBar.textContent = msg;
-  feedbackBar.className = "feedback-bar" + (type ? ` ${type}` : "");
+function setNotice(msg, kind = "") {
+  noticeText.textContent = msg;
+  noticeText.className = "notice-text" + (kind ? ` ${kind}` : "");
 }
 
-function generateRandomUsername() {
+function setOnlineStatus(ok, text) {
+  statusDot.className = "status-dot" + (ok ? "" : " err");
+  statusText.textContent = text;
+}
+
+function randomUsername() {
   const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
-  let out = "tm_";
-  for (let i = 0; i < 9; i++) {
-    out += chars[Math.floor(Math.random() * chars.length)];
+  let s = "";
+  for (let i = 0; i < 8; i++) {
+    s += chars[Math.floor(Math.random() * chars.length)];
   }
-  return out;
+  return s;
 }
 
-function getSelectedDomain() {
-  if (domainSelect.value === "custom") {
-    return customDomainInput.value.trim().toLowerCase().replace(/^@+/, "");
-  }
-  return domainSelect.value;
-}
-
-function syncDomainVisibility() {
-  if (domainSelect.value === "custom") {
-    customDomainGroup.classList.remove("hidden");
+function parseAddressFromPath() {
+  const rawPath = decodeURIComponent(window.location.pathname || "/").replace(/^\/+|\/+$/g, "");
+  if (!rawPath) return "";
+  // Support /testing@xs-pedia.cyou or /testing
+  if (rawPath.includes("@")) {
+    const clean = rawPath.trim().toLowerCase();
+    const parts = clean.split("@");
+    const user = (parts[0] || "").replace(/[^a-z0-9._+-]/g, "");
+    if (user) {
+      return `${user}@${CUSTOM_DOMAIN}`;
+    }
   } else {
-    customDomainGroup.classList.add("hidden");
+    const user = rawPath.trim().toLowerCase().replace(/[^a-z0-9._+-]/g, "");
+    if (user && !user.includes(".")) {
+      return `${user}@${CUSTOM_DOMAIN}`;
+    }
   }
+  return "";
 }
 
-async function requestCatchmail(pathWithQuery, options = {}) {
-  const mode = modeSelect.value;
-  const targets = [];
+function applyEmail(email, updateUrl = false) {
+  const clean = email.trim().toLowerCase();
+  const user = (clean.split("@")[0] || "").replace(/[^a-z0-9._+-]/g, "") || randomUsername();
+  currentEmail = `${user}@${CUSTOM_DOMAIN}`;
 
-  if (mode === "direct") {
-    targets.push(`${DIRECT_API_BASE}${pathWithQuery}`);
-  } else if (mode === "proxy") {
-    targets.push(`${PROXY_API_BASE}${pathWithQuery}`);
-  } else {
-    targets.push(`${DIRECT_API_BASE}${pathWithQuery}`);
-    targets.push(`${PROXY_API_BASE}${pathWithQuery}`);
+  usernameInput.value = user;
+  domainSelect.value = CUSTOM_DOMAIN;
+  activeEmailText.textContent = currentEmail;
+  localStorage.setItem(STORAGE_ADDR, currentEmail);
+
+  if (updateUrl) {
+    const nextPath = `/${encodeURIComponent(currentEmail)}`;
+    if (window.location.pathname !== nextPath) {
+      window.history.replaceState({}, "", nextPath);
+    }
   }
 
-  let lastError = null;
+  closeDetail();
+  loadMailbox();
+}
 
-  for (let i = 0; i < targets.length; i++) {
-    const url = targets[i];
+async function callCatchmail(pathAndQuery, method = "GET") {
+  const endpoints = [`${DIRECT_API}${pathAndQuery}`, `${PROXY_API}${pathAndQuery}`];
+  let lastErr = null;
+
+  for (const url of endpoints) {
     try {
       const res = await fetch(url, {
-        ...options,
-        headers: {
-          Accept: "application/json",
-          ...(options.headers || {})
-        }
+        method,
+        headers: { Accept: "application/json" }
       });
-
-      const contentType = res.headers.get("content-type") || "";
-      const isJson = contentType.includes("application/json");
-      const payload = isJson ? await res.json().catch(() => ({})) : await res.text().catch(() => "");
+      const ct = res.headers.get("content-type") || "";
+      const data = ct.includes("application/json")
+        ? await res.json().catch(() => ({}))
+        : await res.text().catch(() => "");
 
       if (!res.ok) {
-        const apiMsg =
-          typeof payload === "object" && payload !== null
-            ? payload?.error?.message || payload?.message
-            : "";
-        throw new Error(apiMsg || `HTTP ${res.status} (${url})`);
+        const apiErr = typeof data === "object" && data !== null ? data.error : null;
+        throw new Error(apiErr?.message || `HTTP ${res.status}`);
       }
-
-      if (typeof payload !== "object" || payload === null) {
-        throw new Error(`Respons bukan JSON dari ${url}`);
+      if (res.status === 204 || method === "DELETE") {
+        return {};
       }
-
-      if (mode === "auto" && i > 0) {
-        setFeedback("Terhubung melalui proxy /api/catchmail.", "ok");
+      if (typeof data !== "object" || data === null) {
+        throw new Error("Respons tidak valid");
       }
-      return payload;
+      return data;
     } catch (err) {
-      lastError = err;
+      lastErr = err;
     }
   }
-
-  const detail = lastError?.message || "Failed to fetch";
-  if (detail.includes("Failed to fetch") || detail.includes("NetworkError")) {
-    throw new Error(
-      "Failed to fetch (kemungkinan terblokir CORS/ISP/adblocker atau API Catchmail sedang tidak merespons). Pastikan /api/catchmail sudah ter-deploy di Vercel."
-    );
-  }
-  throw lastError;
+  throw lastErr || new Error("Gagal terhubung ke Catchmail API");
 }
 
-function setActiveAddress(address, shouldFetch = true) {
-  currentAddress = address.trim().toLowerCase();
-  activeEmailText.textContent = currentAddress || "-";
-  localStorage.setItem(STORAGE_KEY, currentAddress);
-
-  const parts = currentAddress.split("@");
-  if (parts.length === 2) {
-    usernameInput.value = parts[0];
-    if (parts[1] === "catchmail.io") {
-      domainSelect.value = "catchmail.io";
-      customDomainGroup.classList.add("hidden");
-    } else {
-      domainSelect.value = "custom";
-      customDomainInput.value = parts[1];
-      customDomainGroup.classList.remove("hidden");
-    }
-  }
-
-  selectedMessageId = null;
-  selectedMessageDetail = null;
-  deleteMsgBtn.disabled = true;
-  renderReaderEmpty("Pilih salah satu pesan di sebelah kiri untuk membaca konten lengkapnya.");
-
-  if (shouldFetch && currentAddress) {
-    fetchMailbox();
-  }
-}
-
-function applyInputs() {
-  const rawUser = usernameInput.value.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
-  const domain = getSelectedDomain();
-
-  if (!rawUser) {
-    setFeedback("Username tidak boleh kosong.", "error");
-    return;
-  }
-  if (!domain || !domain.includes(".")) {
-    setFeedback("Domain tidak valid. Masukkan domain yang benar (misal: catchmail.io).", "error");
-    return;
-  }
-
-  setFeedback(`Mengaktifkan alamat ${rawUser}@${domain}...`, "ok");
-  setActiveAddress(`${rawUser}@${domain}`, true);
-}
-
-async function fetchMailbox() {
-  if (!currentAddress) return;
-
+async function loadMailbox() {
+  if (!currentEmail) return;
   refreshBtn.disabled = true;
   try {
-    const query = `/mailbox?address=${encodeURIComponent(currentAddress)}&page=1&page_size=50`;
-    const data = await requestCatchmail(query);
-
+    const q = `/mailbox?address=${encodeURIComponent(currentEmail)}&page=1&page_size=50`;
+    const data = await callCatchmail(q, "GET");
     messages = Array.isArray(data.messages) ? data.messages : [];
-    messageCountEl.textContent = String(data.total ?? messages.length);
-    lastSyncText.textContent = `Sinkron ${new Date().toLocaleTimeString("id-ID")}`;
-    renderMessageList();
-
-    if (selectedMessageId && !messages.some((m) => m.id === selectedMessageId)) {
-      selectedMessageId = null;
-      selectedMessageDetail = null;
-      deleteMsgBtn.disabled = true;
-      renderReaderEmpty("Pesan yang dipilih sudah tidak ada.");
-    }
+    const total = data.total ?? messages.length;
+    inboxMeta.textContent = `${total} pesan • ${new Date().toLocaleTimeString("id-ID")}`;
+    setOnlineStatus(true, "Online • cek otomatis tiap 6 detik");
+    setNotice("", "");
+    renderList();
   } catch (err) {
-    lastSyncText.textContent = "Gagal sinkron";
-    setFeedback(`Gagal memuat kotak masuk: ${err.message}`, "error");
+    setOnlineStatus(false, "Offline / gagal cek");
+    setNotice(`Gagal memuat: ${err.message}`, "err");
   } finally {
     refreshBtn.disabled = false;
   }
 }
 
-function renderMessageList() {
+function renderList() {
   if (!messages.length) {
-    messageListEl.innerHTML = `<div class="empty-state">Belum ada pesan masuk untuk <strong>${escapeHtml(currentAddress)}</strong>.</div>`;
+    messageListEl.innerHTML = `
+      <div class="waiting-state">
+        <div class="spinner-ring" aria-hidden="true"></div>
+        <div class="waiting-bubble">Menunggu pesan masuk..</div>
+      </div>
+    `;
     return;
   }
 
   messageListEl.innerHTML = messages
-    .map((msg) => {
-      const isActive = msg.id === selectedMessageId ? "active" : "";
-      const dateStr = msg.date ? new Date(msg.date).toLocaleString("id-ID") : "-";
+    .map((m) => {
+      const activeClass = m.id === selectedId ? "selected" : "";
+      const timeStr = m.date
+        ? new Date(m.date).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })
+        : "";
       return `
-        <div class="msg-item ${isActive}" data-id="${escapeAttr(msg.id)}">
-          <div class="msg-from">${escapeHtml(msg.from || "(Tanpa Pengirim)")}</div>
-          <div class="msg-subject">${escapeHtml(msg.subject || "(Tanpa Subjek)")}</div>
-          <div class="msg-date">${escapeHtml(dateStr)}</div>
+        <div class="msg-row ${activeClass}" data-id="${escapeAttr(m.id)}">
+          <div class="msg-row-top">
+            <span class="msg-row-sender">${escapeHtml(m.from || "(Tanpa Pengirim)")}</span>
+            <span class="msg-row-time">${escapeHtml(timeStr)}</span>
+          </div>
+          <div class="msg-row-subject">${escapeHtml(m.subject || "(Tanpa Subjek)")}</div>
         </div>
       `;
     })
     .join("");
 
-  messageListEl.querySelectorAll(".msg-item").forEach((el) => {
-    el.addEventListener("click", () => {
-      const id = el.getAttribute("data-id");
-      if (id) openMessage(id);
+  messageListEl.querySelectorAll(".msg-row").forEach((row) => {
+    row.addEventListener("click", () => {
+      const id = row.getAttribute("data-id");
+      if (id) openDetail(id);
     });
   });
 }
 
-async function openMessage(id) {
-  if (!currentAddress || !id) return;
-  selectedMessageId = id;
-  deleteMsgBtn.disabled = false;
-  renderMessageList();
-  renderReaderEmpty("Memuat isi pesan...");
+async function openDetail(id) {
+  if (!id || !currentEmail) return;
+  selectedId = id;
+  renderList();
+  detailPanel.classList.remove("hidden");
+  detailSubject.textContent = "Memuat pesan...";
+  detailFrom.textContent = "-";
+  detailDate.textContent = "-";
+  detailTo.textContent = `kepada: ${currentEmail}`;
+  detailBodyWrap.innerHTML = `<pre class="msg-text-pre">Memuat konten...</pre>`;
+  detailAttachments.classList.add("hidden");
 
   try {
-    const query = `/message/${encodeURIComponent(id)}?mailbox=${encodeURIComponent(currentAddress)}`;
-    const data = await requestCatchmail(query);
-
-    selectedMessageDetail = data;
-    const hasHtml = Boolean(data?.body?.html);
-    const hasText = Boolean(data?.body?.text);
-    activeBodyMode = hasHtml ? "html" : hasText ? "text" : "text";
-    renderMessageDetail();
+    const q = `/message/${encodeURIComponent(id)}?mailbox=${encodeURIComponent(currentEmail)}`;
+    const d = await callCatchmail(q, "GET");
+    selectedDetail = d;
+    bodyMode = d?.body?.html ? "html" : "text";
+    renderDetail();
   } catch (err) {
-    renderReaderEmpty(`Gagal membuka pesan: ${err.message}`);
+    detailSubject.textContent = "Gagal membuka pesan";
+    detailBodyWrap.innerHTML = `<pre class="msg-text-pre">${escapeHtml(err.message)}</pre>`;
   }
 }
 
-function renderMessageDetail() {
-  const d = selectedMessageDetail;
+function renderDetail() {
+  const d = selectedDetail;
   if (!d) return;
 
-  const htmlBody = d?.body?.html || "";
-  const textBody = d?.body?.text || "(Tidak ada konten teks)";
-  const attachments = Array.isArray(d.attachments) ? d.attachments : [];
+  const htmlContent = d?.body?.html || "";
+  const textContent = d?.body?.text || "(Tidak ada teks)";
+  const toStr = Array.isArray(d.to) ? d.to.join(", ") : d.mailbox || currentEmail;
 
-  const attHtml = attachments.length
-    ? `
-      <div class="attachments-box">
-        <strong>Lampiran (${attachments.length}):</strong>
-        <ul>
-          ${attachments
-            .map((att) => {
-              const dlUrl = att.download_url
-                ? (att.download_url.startsWith("http")
-                    ? att.download_url
-                    : `${DIRECT_API_BASE}${att.download_url.replace(/^\/api\/v1/, "")}`)
-                : "";
-              const label = `${escapeHtml(att.filename || "file")} (${att.size ?? 0} bytes)`;
-              return dlUrl
-                ? `<li><a href="${escapeAttr(dlUrl)}" target="_blank" rel="noopener noreferrer">${label}</a></li>`
-                : `<li>${label}</li>`;
-            })
-            .join("")}
-        </ul>
-      </div>
-    `
-    : "";
+  detailSubject.textContent = d.subject || "(Tanpa Subjek)";
+  detailFrom.textContent = d.from || "-";
+  detailDate.textContent = d.date ? new Date(d.date).toLocaleString("id-ID") : "-";
+  detailTo.textContent = `kepada: ${toStr}`;
 
-  const bodyView =
-    activeBodyMode === "html" && htmlBody
-      ? `<iframe class="html-frame" sandbox="" srcdoc="${escapeAttr(htmlBody)}"></iframe>`
-      : `<pre class="text-body-pre">${escapeHtml(textBody)}</pre>`;
+  tabHtmlBtn.classList.toggle("hidden", !htmlContent);
+  tabHtmlBtn.classList.toggle("active", bodyMode === "html" && Boolean(htmlContent));
+  tabTextBtn.classList.toggle("active", bodyMode === "text" || !htmlContent);
 
-  messageReaderEl.innerHTML = `
-    <div class="msg-meta-box">
-      <p><strong>Subjek:</strong> ${escapeHtml(d.subject || "(Tanpa Subjek)")}</p>
-      <p><strong>Dari:</strong> ${escapeHtml(d.from || "-")}</p>
-      <p><strong>Kepada:</strong> ${escapeHtml(d.mailbox || currentAddress)}</p>
-      <p><strong>Tanggal:</strong> ${escapeHtml(d.date ? new Date(d.date).toLocaleString("id-ID") : "-")}</p>
-    </div>
-    <div class="body-tabs">
-      ${htmlBody ? `<button type="button" class="tab-btn ${activeBodyMode === "html" ? "active" : ""}" data-tab="html">HTML</button>` : ""}
-      <button type="button" class="tab-btn ${activeBodyMode === "text" ? "active" : ""}" data-tab="text">Plain Text</button>
-    </div>
-    ${bodyView}
-    ${attHtml}
-  `;
+  if (bodyMode === "html" && htmlContent) {
+    detailBodyWrap.innerHTML = `<iframe class="msg-iframe" sandbox="" srcdoc="${escapeAttr(htmlContent)}"></iframe>`;
+  } else {
+    detailBodyWrap.innerHTML = `<pre class="msg-text-pre">${escapeHtml(textContent)}</pre>`;
+  }
 
-  messageReaderEl.querySelectorAll(".tab-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      activeBodyMode = btn.getAttribute("data-tab") || "text";
-      renderMessageDetail();
-    });
-  });
-}
-
-async function deleteSelectedMessage() {
-  if (!selectedMessageId || !currentAddress) return;
-  deleteMsgBtn.disabled = true;
-
-  try {
-    const query = `/message/${encodeURIComponent(selectedMessageId)}?mailbox=${encodeURIComponent(currentAddress)}`;
-    await requestCatchmail(query, { method: "DELETE" });
-
-    selectedMessageId = null;
-    selectedMessageDetail = null;
-    renderReaderEmpty("Pesan berhasil dihapus.");
-    setFeedback("Pesan dihapus.", "ok");
-    await fetchMailbox();
-  } catch (err) {
-    deleteMsgBtn.disabled = false;
-    setFeedback(`Gagal menghapus pesan: ${err.message}`, "error");
+  const atts = Array.isArray(d.attachments) ? d.attachments : [];
+  if (atts.length) {
+    detailAttachments.classList.remove("hidden");
+    detailAttachments.innerHTML = `
+      <strong>Lampiran (${atts.length}):</strong>
+      <ul>
+        ${atts
+          .map((a) => {
+            const url = a.download_url
+              ? a.download_url.startsWith("http")
+                ? a.download_url
+                : `${DIRECT_API}${a.download_url.replace(/^\/api\/v1/, "")}`
+              : "";
+            const label = `${escapeHtml(a.filename || "lampiran")} (${a.size ?? 0} B)`;
+            return url
+              ? `<li><a href="${escapeAttr(url)}" target="_blank" rel="noopener noreferrer">${label}</a></li>`
+              : `<li>${label}</li>`;
+          })
+          .join("")}
+      </ul>
+    `;
+  } else {
+    detailAttachments.classList.add("hidden");
   }
 }
 
-function renderReaderEmpty(text) {
-  messageReaderEl.innerHTML = `<div class="empty-state">${escapeHtml(text)}</div>`;
+function closeDetail() {
+  selectedId = null;
+  selectedDetail = null;
+  detailPanel.classList.add("hidden");
+  renderList();
 }
 
-function escapeHtml(str) {
-  return String(str ?? "")
+async function deleteMessage() {
+  if (!selectedId || !currentEmail) return;
+  deleteBtn.disabled = true;
+  try {
+    const q = `/message/${encodeURIComponent(selectedId)}?mailbox=${encodeURIComponent(currentEmail)}`;
+    await callCatchmail(q, "DELETE");
+    closeDetail();
+    setNotice("Pesan dihapus.", "ok");
+    await loadMailbox();
+  } catch (err) {
+    setNotice(`Gagal hapus: ${err.message}`, "err");
+  } finally {
+    deleteBtn.disabled = false;
+  }
+}
+
+function escapeHtml(s) {
+  return String(s ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
@@ -329,53 +289,85 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
-function escapeAttr(str) {
-  return escapeHtml(str);
+function escapeAttr(s) {
+  return escapeHtml(s);
 }
 
-function startPolling() {
-  if (pollTimer) clearInterval(pollTimer);
-  pollTimer = setInterval(() => {
-    if (autoRefreshCheckbox.checked && currentAddress && document.visibilityState === "visible") {
-      fetchMailbox();
-    }
-  }, 8000);
-}
-
-domainSelect.addEventListener("change", syncDomainVisibility);
-modeSelect.addEventListener("change", () => {
-  localStorage.setItem(MODE_STORAGE_KEY, modeSelect.value);
-  if (currentAddress) fetchMailbox();
-});
-applyBtn.addEventListener("click", applyInputs);
-randomBtn.addEventListener("click", () => {
-  const domain = getSelectedDomain() || "catchmail.io";
-  const addr = `${generateRandomUsername()}@${domain}`;
-  setFeedback(`Alamat acak dibuat: ${addr}`, "ok");
-  setActiveAddress(addr, true);
-});
-copyBtn.addEventListener("click", async () => {
-  if (!currentAddress) return;
-  try {
-    await navigator.clipboard.writeText(currentAddress);
-    setFeedback(`Tersalin ke clipboard: ${currentAddress}`, "ok");
-  } catch {
-    setFeedback("Gagal menyalin otomatis. Salin manual alamat di atas.", "error");
+usernameInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    const u = usernameInput.value.trim() || randomUsername();
+    applyEmail(`${u}@${CUSTOM_DOMAIN}`, true);
   }
 });
-refreshBtn.addEventListener("click", fetchMailbox);
-deleteMsgBtn.addEventListener("click", deleteSelectedMessage);
 
-// Init
-const savedMode = localStorage.getItem(MODE_STORAGE_KEY);
-if (savedMode && ["auto", "direct", "proxy"].includes(savedMode)) {
-  modeSelect.value = savedMode;
-}
+usernameInput.addEventListener("change", () => {
+  const u = usernameInput.value.trim() || randomUsername();
+  applyEmail(`${u}@${CUSTOM_DOMAIN}`, true);
+});
 
-const saved = localStorage.getItem(STORAGE_KEY);
-if (saved && saved.includes("@")) {
-  setActiveAddress(saved, true);
+randomBtn.addEventListener("click", () => {
+  applyEmail(`${randomUsername()}@${CUSTOM_DOMAIN}`, true);
+  setNotice("Email acak dibuat.", "ok");
+});
+
+refreshBtn.addEventListener("click", () => {
+  loadMailbox();
+});
+
+copyBtn.addEventListener("click", async () => {
+  if (!currentEmail) return;
+  try {
+    await navigator.clipboard.writeText(currentEmail);
+    setNotice(`Tersalin: ${currentEmail}`, "ok");
+  } catch {
+    setNotice("Gagal menyalin otomatis.", "err");
+  }
+});
+
+linkBtn.addEventListener("click", async () => {
+  if (!currentEmail) return;
+  const shareUrl = `${window.location.origin}/${encodeURIComponent(currentEmail)}`;
+  window.history.replaceState({}, "", `/${encodeURIComponent(currentEmail)}`);
+  try {
+    await navigator.clipboard.writeText(shareUrl);
+    setNotice(`Link tersalin: ${shareUrl}`, "ok");
+  } catch {
+    setNotice(shareUrl, "ok");
+  }
+});
+
+backToListBtn.addEventListener("click", closeDetail);
+tabHtmlBtn.addEventListener("click", () => {
+  bodyMode = "html";
+  renderDetail();
+});
+tabTextBtn.addEventListener("click", () => {
+  bodyMode = "text";
+  renderDetail();
+});
+deleteBtn.addEventListener("click", deleteMessage);
+
+window.addEventListener("popstate", () => {
+  const fromUrl = parseAddressFromPath();
+  if (fromUrl) {
+    applyEmail(fromUrl, false);
+  }
+});
+
+// Startup priority: URL path (/testing@xs-pedia.cyou) -> localStorage -> random @xs-pedia.cyou
+const urlEmail = parseAddressFromPath();
+const savedEmail = localStorage.getItem(STORAGE_ADDR);
+if (urlEmail) {
+  applyEmail(urlEmail, false);
+} else if (savedEmail && savedEmail.includes("@")) {
+  const savedUser = savedEmail.split("@")[0];
+  applyEmail(`${savedUser}@${CUSTOM_DOMAIN}`, false);
 } else {
-  setActiveAddress(`${generateRandomUsername()}@catchmail.io`, true);
+  applyEmail(`${randomUsername()}@${CUSTOM_DOMAIN}`, false);
 }
-startPolling();
+
+timer = setInterval(() => {
+  if (currentEmail && document.visibilityState === "visible") {
+    loadMailbox();
+  }
+}, 6000);

@@ -3,99 +3,92 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TempMail Catchmail — Generator Email Sementara</title>
+  <title>POW! MAIL — Catchmail</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <div class="app-shell">
-    <header class="topbar">
-      <div class="brand">
-        <span class="brand-badge">CM</span>
-        <div>
-          <h1>TempMail Catchmail</h1>
-          <p class="subtitle">Generator email instan berbasis Catchmail REST API v1</p>
-        </div>
-      </div>
-      <div class="status-pill" id="rateStatus" title="Batas akses anonim publik Catchmail">
-        <span class="dot"></span>
-        <span>Publik • ~1 req/s</span>
-      </div>
+  <div class="page-wrap">
+    <header class="comic-hero">
+      <h1 class="comic-title">POW! MAIL</h1>
+      <p class="comic-tagline">Email sementara, pesan masuk otomatis!</p>
     </header>
 
-    <section class="mailbox-card">
-      <div class="mailbox-controls">
-        <div class="input-group">
-          <label for="usernameInput">Username</label>
-          <input type="text" id="usernameInput" placeholder="misal: testuser123" autocomplete="off" />
-        </div>
-        <div class="input-group">
-          <label for="domainSelect">Domain</label>
-          <select id="domainSelect">
-            <option value="catchmail.io">@catchmail.io</option>
-            <option value="custom">Domain Kustom...</option>
-          </select>
-        </div>
-        <div class="input-group hidden" id="customDomainGroup">
-          <label for="customDomainInput">Domain Kustom</label>
-          <input type="text" id="customDomainInput" placeholder="domainanda.com" autocomplete="off" />
-        </div>
-        <div class="input-group">
-          <label for="modeSelect">Mode Request</label>
-          <select id="modeSelect">
-            <option value="auto">Otomatis (Direct + Proxy Fallback)</option>
-            <option value="direct">Langsung ke Catchmail API</option>
-            <option value="proxy">Lewat /api/catchmail (Vercel Proxy)</option>
-          </select>
-        </div>
+    <section class="comic-card generator-box">
+      <div class="input-row">
+        <input
+          type="text"
+          id="usernameInput"
+          class="comic-input"
+          placeholder="username"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <select id="domainSelect" class="comic-select" aria-label="Domain">
+          <option value="xs-pedia.cyou" selected>xs-pedia.cyou</option>
+        </select>
       </div>
 
-      <div class="active-address-bar">
-        <div class="address-display">
-          <span class="label">Alamat Aktif:</span>
-          <strong id="activeEmailText">-</strong>
-        </div>
-        <div class="action-buttons">
-          <button type="button" class="btn btn-secondary" id="randomBtn">Acak Email</button>
-          <button type="button" class="btn btn-secondary" id="applyBtn">Gunakan</button>
-          <button type="button" class="btn btn-primary" id="copyBtn">Salin</button>
-          <button type="button" class="btn btn-secondary" id="refreshBtn">Refresh Inbox</button>
-          <label class="auto-refresh-toggle">
-            <input type="checkbox" id="autoRefreshCheckbox" checked />
-            <span>Auto (8d)</span>
-          </label>
-        </div>
+      <div class="btn-grid">
+        <button type="button" id="copyBtn" class="comic-btn btn-blue">COPY</button>
+        <button type="button" id="linkBtn" class="comic-btn btn-purple">LINK</button>
+        <button type="button" id="randomBtn" class="comic-btn btn-yellow">ACAK</button>
+        <button type="button" id="refreshBtn" class="comic-btn btn-green">REFRESH</button>
       </div>
 
-      <div class="feedback-bar" id="feedbackBar" role="status" aria-live="polite"></div>
+      <div class="active-email-box" id="activeEmailBox" title="Alamat email aktif">
+        <span id="activeEmailText">-</span>
+      </div>
+
+      <div class="status-row">
+        <span class="status-dot" id="statusDot"></span>
+        <span id="statusText">Online • cek otomatis tiap 6 detik</span>
+      </div>
+
+      <div class="notice-text" id="noticeText" role="status" aria-live="polite"></div>
     </section>
 
-    <main class="inbox-grid">
-      <aside class="panel message-list-panel">
-        <div class="panel-header">
-          <h2>Kotak Masuk (<span id="messageCount">0</span>)</h2>
-          <span class="meta-text" id="lastSyncText">Belum disinkronkan</span>
+    <section class="comic-card inbox-box">
+      <div class="inbox-header">
+        <div class="inbox-title-group">
+          <span class="mail-icon" aria-hidden="true">📬</span>
+          <h2 class="inbox-title">KOTAK MASUK</h2>
         </div>
-        <div id="messageList" class="message-list">
-          <div class="empty-state">Belum ada pesan masuk. Kirim email ke alamat aktif di atas lalu klik Refresh.</div>
-        </div>
-      </aside>
+        <span class="inbox-meta" id="inboxMeta">0 pesan</span>
+      </div>
 
-      <article class="panel reader-panel">
-        <div class="panel-header">
-          <h2>Isi Pesan</h2>
-          <div class="reader-actions">
-            <button type="button" class="btn btn-danger btn-sm" id="deleteMsgBtn" disabled>Hapus Pesan</button>
+      <div id="messageList" class="message-list">
+        <div class="waiting-state">
+          <div class="spinner-ring" aria-hidden="true"></div>
+          <div class="waiting-bubble">Menunggu pesan masuk..</div>
+        </div>
+      </div>
+
+      <div id="messageDetailPanel" class="detail-panel hidden">
+        <div class="detail-toolbar">
+          <button type="button" id="backToListBtn" class="comic-btn btn-small btn-yellow">← Daftar</button>
+          <div class="detail-tabs">
+            <button type="button" id="tabHtmlBtn" class="tab-pill active" data-tab="html">HTML</button>
+            <button type="button" id="tabTextBtn" class="tab-pill" data-tab="text">Plain Text</button>
           </div>
+          <button type="button" id="deleteBtn" class="comic-btn btn-small btn-red">Hapus</button>
         </div>
-        <div id="messageReader" class="message-reader">
-          <div class="empty-state">Pilih salah satu pesan di sebelah kiri untuk membaca konten lengkapnya.</div>
-        </div>
-      </article>
-    </main>
 
-    <footer class="footer-note">
-      Catatan: Jika request langsung dari browser terblokir CORS/jaringan, aktifkan serverless proxy <code>/api/catchmail.js</code> saat deploy di Vercel.
-    </footer>
+        <div class="gmail-header">
+          <div class="gmail-subject" id="detailSubject">-</div>
+          <div class="gmail-meta-line">
+            <span class="gmail-sender" id="detailFrom">-</span>
+            <span class="gmail-date" id="detailDate">-</span>
+          </div>
+          <div class="gmail-to" id="detailTo">kepada: -</div>
+        </div>
+
+        <div id="detailBodyWrap" class="detail-body-wrap"></div>
+        <div id="detailAttachments" class="detail-attachments hidden"></div>
+      </div>
+    </section>
   </div>
 
   <script src="app.js"></script>

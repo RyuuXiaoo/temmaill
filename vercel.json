@@ -3,6 +3,10 @@
     {
       "source": "/api/catchmail/(.*)",
       "destination": "/api/catchmail"
+    },
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
     }
   ]
 }

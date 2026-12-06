@@ -1,5 +1,5 @@
 const UA = 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36';
-const DOMAINS = ['xs-pedia.my.id', 'xa-pedia.cyou'];
+const DOMAINS = ['xs-pedia.my.id', 'xs-pedia.cyou'];
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');

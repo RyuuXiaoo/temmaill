@@ -1,5 +1,5 @@
 const UA = 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36';
-const DOMAINS = ['xs-pedia.my.id', 'xa-pedia.cyou'];
+const DOMAINS = ['xs-pedia.my.id', 'xs-pedia.cyou'];
 
 const strip = (s) => (s || '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<[^>]*>/g, ' ')
   .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
@@ -33,7 +33,8 @@ export default async function handler(req, res) {
       return res.status(200).json({
         status: r.status,
         length: html.length,
-        hasTable: html.includes('email-table'),
+        hasTable: html.includes('id="email-table"'),
+        hasMessages: /from_div_45g|mess_bodiyy/.test(html),
         hasCloudflare: /cloudflare|just a moment|cf-chl/i.test(html),
         snippet: strip(html).slice(0, 600),
         tableRaw: (html.split('id="email-table"')[1] || '').slice(0, 1500),

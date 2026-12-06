@@ -16,9 +16,16 @@ function init(env) {
         'CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY AUTOINCREMENT, addr TEXT NOT NULL, sender TEXT, subject TEXT, ts INTEGER NOT NULL, code TEXT, text TEXT, html TEXT)'
       ),
       env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_addr_ts ON messages(addr, ts DESC)'),
+      env.DB.prepare('CREATE TABLE IF NOT EXISTS stats (k TEXT PRIMARY KEY, v TEXT)'),
     ]).catch((e) => { ready = null; throw e; });
   }
   return ready;
+}
+// Catat setiap kali Cloudflare memanggil Worker (untuk diagnosis di /health)
+async function stat(env, entries) {
+  await env.DB.batch(entries.map(([k, v]) =>
+    env.DB.prepare('INSERT INTO stats (k, v) VALUES (?1, ?2) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind(k, String(v))
+  ));
 }
 
 /* ---------- Parser MIME sederhana (tanpa dependensi) ---------- */
@@ -149,28 +156,46 @@ const json = (data, status = 200) =>
 export default {
   // Email masuk dari Cloudflare Email Routing (catch-all -> Worker ini)
   async email(message, env) {
-    const to = (message.to || '').toLowerCase();
+    const to = (message.to || '').trim().toLowerCase();
     const [user, domain] = to.split('@');
+    console.log('EMAIL masuk ke', to, 'dari', message.from);
+    try {
+      await init(env);
+      await stat(env, [['last_at', Date.now()], ['last_to', '*@' + (domain || '?')], ['last_error', '']]);
+      await env.DB.prepare(
+        "INSERT INTO stats (k, v) VALUES ('count', '1') ON CONFLICT(k) DO UPDATE SET v = CAST(v AS INTEGER) + 1"
+      ).run();
+    } catch (e) {
+      console.log('stat gagal:', e && e.message);
+    }
     if (!user || !DOMAINS.includes(domain)) {
+      console.log('DITOLAK: domain tidak ada di DOMAINS:', domain);
       message.setReject('Alamat tidak dikenal');
       return;
     }
-    await init(env);
-    let p = { from: '', subject: '', text: '', html: '' };
     try {
-      const buf = await new Response(message.raw).arrayBuffer();
-      p = parseEmail(new Uint8Array(buf));
+      let p = { from: '', subject: '', text: '', html: '' };
+      try {
+        const buf = await new Response(message.raw).arrayBuffer();
+        p = parseEmail(new Uint8Array(buf));
+      } catch (e) {
+        console.log('parse gagal:', e && e.message);
+        p.text = '(isi email tidak bisa dibaca)';
+      }
+      const sender = p.from || message.from || '-';
+      const subject = p.subject || message.headers.get('subject') || '(tanpa subjek)';
+      const text = (p.text || '(isi email kosong)').slice(0, MAX_TEXT);
+      const now = Date.now();
+      await env.DB.prepare(
+        'INSERT INTO messages (addr, sender, subject, ts, code, text, html) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)'
+      ).bind(to, sender, subject, now, findCode(subject, text), text, (p.html || '').slice(0, MAX_HTML)).run();
+      await env.DB.prepare('DELETE FROM messages WHERE ts < ?1').bind(now - TTL_MS).run();
+      console.log('TERSIMPAN:', to, subject);
     } catch (e) {
-      p.text = '(isi email tidak bisa dibaca)';
+      console.log('SIMPAN GAGAL:', e && e.message);
+      try { await stat(env, [['last_error', (e && e.message) || String(e)]]); } catch (_) {}
+      throw e;
     }
-    const sender = p.from || message.from || '-';
-    const subject = p.subject || message.headers.get('subject') || '(tanpa subjek)';
-    const text = (p.text || '(isi email kosong)').slice(0, MAX_TEXT);
-    const now = Date.now();
-    await env.DB.prepare(
-      'INSERT INTO messages (addr, sender, subject, ts, code, text, html) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)'
-    ).bind(to, sender, subject, now, findCode(subject, text), text, (p.html || '').slice(0, MAX_HTML)).run();
-    await env.DB.prepare('DELETE FROM messages WHERE ts < ?1').bind(now - TTL_MS).run();
   },
 
   // API untuk web
@@ -178,6 +203,28 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
     const url = new URL(req.url);
     if (url.pathname === '/' || url.pathname === '') return json({ ok: true, name: 'pow-mail worker' });
+
+    // Diagnosis: apakah Cloudflare pernah memanggil Worker ini saat ada email masuk?
+    if (url.pathname === '/health') {
+      try {
+        await init(env);
+        const { results } = await env.DB.prepare('SELECT k, v FROM stats').all();
+        const s = Object.fromEntries(results.map((r) => [r.k, r.v]));
+        const total = await env.DB.prepare('SELECT COUNT(*) AS n FROM messages').first();
+        return json({
+          email_events: Number(s.count || 0),
+          last_email_at: s.last_at ? new Date(Number(s.last_at)).toISOString() : null,
+          last_email_to: s.last_to || null,
+          last_error: s.last_error || null,
+          messages_stored: total ? total.n : 0,
+          hint: Number(s.count || 0) === 0
+            ? 'Belum ada email yang sampai ke Worker: cek Routing rules (Catch-all) & pengirim.'
+            : 'Email sampai ke Worker.',
+        });
+      } catch (e) {
+        return json({ error: 'server error: ' + (e && e.message ? e.message : e) }, 500);
+      }
+    }
 
     const user = (url.searchParams.get('user') || '').toLowerCase();
     const domain = (url.searchParams.get('domain') || '').toLowerCase();
@@ -196,6 +243,14 @@ export default {
           address: addr,
           messages: results.map((r) => ({ id: r.id, from: r.sender, subject: r.subject, ts: r.ts, code: r.code, preview: r.preview })),
         });
+      }
+      // Tes simpan->tampil tanpa email: buka /selftest?user=nama&domain=xs-pedia.cyou
+      if (url.pathname === '/selftest') {
+        const now = Date.now();
+        await env.DB.prepare(
+          'INSERT INTO messages (addr, sender, subject, ts, code, text, html) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)'
+        ).bind(addr, 'POW! Mail <tes@powmail.local>', 'Kode OTP tes', now, '123456', 'Ini pesan tes. Kode OTP anda: 123456', '<p>Ini <b>pesan tes</b>. Kode OTP anda: <b>123456</b></p>').run();
+        return json({ ok: true, inserted_for: addr });
       }
       if (url.pathname === '/message') {
         const id = parseInt(url.searchParams.get('id'), 10);

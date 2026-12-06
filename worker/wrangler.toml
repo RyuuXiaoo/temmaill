@@ -1,9 +1,0 @@
-name = "powmail"
-main = "worker.js"
-compatibility_date = "2025-01-01"
-
-# Opsional (hanya kalau deploy pakai wrangler). Lewati jika pakai dashboard.
-[[d1_databases]]
-binding = "DB"
-database_name = "powmail"
-database_id = "ISI-ID-DATABASE-D1"

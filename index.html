@@ -16,7 +16,7 @@
       <p class="comic-tagline">Email sementara, pesan masuk otomatis!</p>
       <nav class="page-nav" aria-label="Navigasi Halaman">
         <button type="button" id="navMailBtn" class="nav-pill active">Mailbox</button>
-        <button type="button" id="navDocsBtn" class="nav-pill">Dokumentasi Gmail</button>
+        <button type="button" id="navDocsBtn" class="nav-pill">Dokumentasi API</button>
       </nav>
     </header>
 
@@ -104,68 +104,61 @@
     <div id="docsView" class="hidden">
       <section class="comic-card docs-card">
         <div class="docs-top-bar">
-          <h2 class="inbox-title">DOKUMENTASI GMAIL API</h2>
+          <h2 class="inbox-title">DOKUMENTASI API</h2>
           <button type="button" id="backFromDocsBtn" class="comic-btn btn-small btn-green">← Kembali</button>
         </div>
         <p class="docs-lead">
-          Referensi ringkas integrasi <strong>Gmail REST API v1</strong> (OAuth 2.0, endpoint pesan &amp; thread, serta contoh request) untuk mengirim/membaca email ke alamat sementara.
+          Akses API publik tanpa API key menggunakan base url <strong>https://generator.xs-pedia.cyou</strong> untuk membuat/acak email dan mengecek kotak masuk maupun pesan terbaru.
         </p>
 
         <div class="docs-section">
-          <h3>1. Base URL &amp; Scope OAuth</h3>
-          <pre class="docs-code">Base URL : https://gmail.googleapis.com/gmail/v1
-Auth     : Bearer &lt;ACCESS_TOKEN&gt;
-Scopes   :
-- https://www.googleapis.com/auth/gmail.readonly
-- https://www.googleapis.com/auth/gmail.send
-- https://www.googleapis.com/auth/gmail.modify</pre>
+          <h3>1. Base URL &amp; Autentikasi</h3>
+          <pre class="docs-code">Base URL : https://generator.xs-pedia.cyou
+API Key  : Tidak diperlukan (tanpa API key)
+Domain   : xs-pedia.cyou</pre>
         </div>
 
         <div class="docs-section">
-          <h3>2. Endpoint Utama Gmail API</h3>
+          <h3>2. Endpoint Utama</h3>
           <div class="docs-endpoint-list">
             <div class="endpoint-item">
               <span class="badge-get">GET</span>
-              <code>/users/{userId}/messages?q=...</code>
-              <p>Mengambil daftar ID pesan (gunakan <code>userId = "me"</code> untuk akun terautentikasi).</p>
+              <code>/api/catchmail/mailbox?address=nama@xs-pedia.cyou&amp;page=1&amp;page_size=50</code>
+              <p>Mengambil daftar pesan masuk untuk alamat email tertentu (tidak perlu API key).</p>
             </div>
             <div class="endpoint-item">
               <span class="badge-get">GET</span>
-              <code>/users/{userId}/messages/{id}?format=full</code>
-              <p>Mengambil detail pesan lengkap (header <code>Subject</code>, <code>From</code>, <code>To</code>, <code>Date</code>, body/payload, dan attachment).</p>
+              <code>/api/catchmail/message/{id}?mailbox=nama@xs-pedia.cyou</code>
+              <p>Mengambil detail isi pesan (subject, from, to, date, body HTML/text, dan lampiran).</p>
             </div>
             <div class="endpoint-item">
-              <span class="badge-post">POST</span>
-              <code>/users/{userId}/messages/send</code>
-              <p>Mengirim email (misal mengirim OTP/verifikasi ke <code>testing@xs-pedia.cyou</code>) menggunakan payload RFC 2822 ber-encoding base64url.</p>
-            </div>
-            <div class="endpoint-item">
-              <span class="badge-post">POST</span>
-              <code>/users/{userId}/messages/{id}/trash</code>
-              <p>Memindahkan pesan ke Trash; untuk hapus permanen gunakan <code>DELETE /users/{userId}/messages/{id}</code>.</p>
+              <span class="badge-delete">DELETE</span>
+              <code>/api/catchmail/message/{id}?mailbox=nama@xs-pedia.cyou</code>
+              <p>Menghapus pesan pada kotak masuk alamat email terkait.</p>
             </div>
           </div>
         </div>
 
         <div class="docs-section">
           <h3>3. Contoh Request (JavaScript / Fetch)</h3>
-          <pre class="docs-code">// Ambil pesan terbaru di Gmail API
+          <pre class="docs-code">// Buat / pilih email lalu cek pesan terbaru tanpa API key
+const BASE_URL = "https://generator.xs-pedia.cyou";
+const email = "aruna.senja142@xs-pedia.cyou";
+
 const res = await fetch(
-  "https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=10&q=to:xs-pedia.cyou",
-  {
-    headers: {
-      Authorization: "Bearer YOUR_GOOGLE_OAUTH_TOKEN"
-    }
-  }
+  `${BASE_URL}/api/catchmail/mailbox?address=${encodeURIComponent(email)}&page=1&page_size=20`
 );
 const data = await res.json();
-console.log(data.messages);</pre>
+
+// Pesan terbaru berada di indeks pertama (messages[0])
+const latestMessage = data.messages?.[0] || null;
+console.log("Pesan terbaru:", latestMessage);</pre>
         </div>
 
         <div class="docs-section">
-          <h3>4. Sinkronisasi dengan Catchmail di Web Ini</h3>
+          <h3>4. Catatan DNS &amp; Pengiriman</h3>
           <p class="docs-note">
-            Untuk menerima email masuk di halaman <strong>Mailbox</strong>, pastikan DNS domain <code>xs-pedia.cyou</code> memiliki record <code>MX</code> ke <code>smtp.catchmail.io</code> (Priority <code>10</code>), lalu pantau kotak masuk melalui <code>/api/v1/mailbox</code> &amp; <code>/api/v1/message/{id}</code>.
+            Pastikan DNS domain <code>xs-pedia.cyou</code> memiliki record <code>MX</code> mengarah ke <code>smtp.catchmail.io</code> (Priority <code>10</code>) agar email dari luar masuk ke kotak masuk.
           </p>
         </div>
       </section>

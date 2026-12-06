@@ -1,5 +1,6 @@
+const BASE_URL = "https://generator.xs-pedia.cyou";
+const PROXY_API = `${BASE_URL}/api/catchmail`;
 const DIRECT_API = "https://api.catchmail.io/api/v1";
-const PROXY_API = "/api/catchmail";
 const CUSTOM_DOMAIN = "xs-pedia.cyou";
 const STORAGE_ADDR = "pow_catchmail_addr";
 
@@ -64,7 +65,7 @@ function switchPage(pageName, updateHash = true) {
   navDocsBtn.classList.toggle("active", isDocs);
 
   if (updateHash) {
-    const targetHash = isDocs ? "#gmail-docs" : "";
+    const targetHash = isDocs ? "#api-docs" : "";
     if (window.location.hash !== targetHash) {
       history.replaceState(null, "", window.location.pathname + targetHash);
     }
@@ -138,7 +139,7 @@ function applyEmail(email, updateUrl = false) {
 }
 
 async function callCatchmail(pathAndQuery, method = "GET") {
-  const endpoints = [`${DIRECT_API}${pathAndQuery}`, `${PROXY_API}${pathAndQuery}`];
+  const endpoints = [`${PROXY_API}${pathAndQuery}`, `${DIRECT_API}${pathAndQuery}`];
   let lastErr = null;
 
   for (const url of endpoints) {
@@ -167,7 +168,7 @@ async function callCatchmail(pathAndQuery, method = "GET") {
       lastErr = err;
     }
   }
-  throw lastErr || new Error("Gagal terhubung ke Catchmail API");
+  throw lastErr || new Error("Gagal terhubung ke API");
 }
 
 async function loadMailbox(autoOpenLatest = false) {
@@ -294,7 +295,7 @@ function renderDetail() {
             const url = a.download_url
               ? a.download_url.startsWith("http")
                 ? a.download_url
-                : `${DIRECT_API}${a.download_url.replace(/^\/api\/v1/, "")}`
+                : `${PROXY_API}${a.download_url.replace(/^\/api\/v1/, "")}`
               : "";
             const label = `${escapeHtml(a.filename || "lampiran")} (${a.size ?? 0} B)`;
             return url
@@ -394,7 +395,7 @@ copyBtn.addEventListener("click", async () => {
 
 linkBtn.addEventListener("click", async () => {
   if (!currentEmail) return;
-  const shareUrl = `${window.location.origin}/${encodeURIComponent(currentEmail)}`;
+  const shareUrl = `${BASE_URL}/${encodeURIComponent(currentEmail)}`;
   window.history.replaceState({}, "", `/${encodeURIComponent(currentEmail)}`);
   try {
     await navigator.clipboard.writeText(shareUrl);
@@ -420,10 +421,10 @@ window.addEventListener("popstate", () => {
   if (fromUrl) {
     applyEmail(fromUrl, false);
   }
-  switchPage(window.location.hash === "#gmail-docs" ? "docs" : "mail", false);
+  switchPage(window.location.hash === "#api-docs" ? "docs" : "mail", false);
 });
 
-if (window.location.hash === "#gmail-docs") {
+if (window.location.hash === "#api-docs" || window.location.hash === "#gmail-docs") {
   switchPage("docs", false);
 }
 

@@ -460,7 +460,7 @@ body {
   padding-left: 16px;
 }
 
-/* Gmail API Docs page */
+/* API Docs page */
 .docs-top-bar {
   display: flex;
   align-items: center;
@@ -524,7 +524,7 @@ body {
 }
 
 .badge-get,
-.badge-post {
+.badge-delete {
   display: inline-block;
   padding: 1px 6px;
   border-radius: 5px;
@@ -538,8 +538,8 @@ body {
   background: var(--green);
 }
 
-.badge-post {
-  background: var(--blue);
+.badge-delete {
+  background: var(--red);
   color: var(--white);
 }
 

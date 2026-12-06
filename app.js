@@ -1,10 +1,13 @@
-const API_BASE = "https://api.catchmail.io/api/v1";
+const DIRECT_API_BASE = "https://api.catchmail.io/api/v1";
+const PROXY_API_BASE = "/api/catchmail";
 const STORAGE_KEY = "catchmail_active_address";
+const MODE_STORAGE_KEY = "catchmail_request_mode";
 
 const usernameInput = document.getElementById("usernameInput");
 const domainSelect = document.getElementById("domainSelect");
 const customDomainGroup = document.getElementById("customDomainGroup");
 const customDomainInput = document.getElementById("customDomainInput");
+const modeSelect = document.getElementById("modeSelect");
 const activeEmailText = document.getElementById("activeEmailText");
 const randomBtn = document.getElementById("randomBtn");
 const applyBtn = document.getElementById("applyBtn");
@@ -52,6 +55,66 @@ function syncDomainVisibility() {
   } else {
     customDomainGroup.classList.add("hidden");
   }
+}
+
+async function requestCatchmail(pathWithQuery, options = {}) {
+  const mode = modeSelect.value;
+  const targets = [];
+
+  if (mode === "direct") {
+    targets.push(`${DIRECT_API_BASE}${pathWithQuery}`);
+  } else if (mode === "proxy") {
+    targets.push(`${PROXY_API_BASE}${pathWithQuery}`);
+  } else {
+    targets.push(`${DIRECT_API_BASE}${pathWithQuery}`);
+    targets.push(`${PROXY_API_BASE}${pathWithQuery}`);
+  }
+
+  let lastError = null;
+
+  for (let i = 0; i < targets.length; i++) {
+    const url = targets[i];
+    try {
+      const res = await fetch(url, {
+        ...options,
+        headers: {
+          Accept: "application/json",
+          ...(options.headers || {})
+        }
+      });
+
+      const contentType = res.headers.get("content-type") || "";
+      const isJson = contentType.includes("application/json");
+      const payload = isJson ? await res.json().catch(() => ({})) : await res.text().catch(() => "");
+
+      if (!res.ok) {
+        const apiMsg =
+          typeof payload === "object" && payload !== null
+            ? payload?.error?.message || payload?.message
+            : "";
+        throw new Error(apiMsg || `HTTP ${res.status} (${url})`);
+      }
+
+      if (typeof payload !== "object" || payload === null) {
+        throw new Error(`Respons bukan JSON dari ${url}`);
+      }
+
+      if (mode === "auto" && i > 0) {
+        setFeedback("Terhubung melalui proxy /api/catchmail.", "ok");
+      }
+      return payload;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  const detail = lastError?.message || "Failed to fetch";
+  if (detail.includes("Failed to fetch") || detail.includes("NetworkError")) {
+    throw new Error(
+      "Failed to fetch (kemungkinan terblokir CORS/ISP/adblocker atau API Catchmail sedang tidak merespons). Pastikan /api/catchmail sudah ter-deploy di Vercel."
+    );
+  }
+  throw lastError;
 }
 
 function setActiveAddress(address, shouldFetch = true) {
@@ -104,13 +167,8 @@ async function fetchMailbox() {
 
   refreshBtn.disabled = true;
   try {
-    const url = `${API_BASE}/mailbox?address=${encodeURIComponent(currentAddress)}&page=1&page_size=50`;
-    const res = await fetch(url);
-    const data = await res.json().catch(() => ({}));
-
-    if (!res.ok) {
-      throw new Error(data?.error?.message || `HTTP ${res.status}`);
-    }
+    const query = `/mailbox?address=${encodeURIComponent(currentAddress)}&page=1&page_size=50`;
+    const data = await requestCatchmail(query);
 
     messages = Array.isArray(data.messages) ? data.messages : [];
     messageCountEl.textContent = String(data.total ?? messages.length);
@@ -123,8 +181,8 @@ async function fetchMailbox() {
       deleteMsgBtn.disabled = true;
       renderReaderEmpty("Pesan yang dipilih sudah tidak ada.");
     }
-    setFeedback("", "");
   } catch (err) {
+    lastSyncText.textContent = "Gagal sinkron";
     setFeedback(`Gagal memuat kotak masuk: ${err.message}`, "error");
   } finally {
     refreshBtn.disabled = false;
@@ -167,13 +225,8 @@ async function openMessage(id) {
   renderReaderEmpty("Memuat isi pesan...");
 
   try {
-    const url = `${API_BASE}/message/${encodeURIComponent(id)}?mailbox=${encodeURIComponent(currentAddress)}`;
-    const res = await fetch(url);
-    const data = await res.json().catch(() => ({}));
-
-    if (!res.ok) {
-      throw new Error(data?.error?.message || `HTTP ${res.status}`);
-    }
+    const query = `/message/${encodeURIComponent(id)}?mailbox=${encodeURIComponent(currentAddress)}`;
+    const data = await requestCatchmail(query);
 
     selectedMessageDetail = data;
     const hasHtml = Boolean(data?.body?.html);
@@ -203,7 +256,7 @@ function renderMessageDetail() {
               const dlUrl = att.download_url
                 ? (att.download_url.startsWith("http")
                     ? att.download_url
-                    : `https://api.catchmail.io${att.download_url}`)
+                    : `${DIRECT_API_BASE}${att.download_url.replace(/^\/api\/v1/, "")}`)
                 : "";
               const label = `${escapeHtml(att.filename || "file")} (${att.size ?? 0} bytes)`;
               return dlUrl
@@ -249,12 +302,8 @@ async function deleteSelectedMessage() {
   deleteMsgBtn.disabled = true;
 
   try {
-    const url = `${API_BASE}/message/${encodeURIComponent(selectedMessageId)}?mailbox=${encodeURIComponent(currentAddress)}`;
-    const res = await fetch(url, { method: "DELETE" });
-    if (!res.ok && res.status !== 204) {
-      const errData = await res.json().catch(() => ({}));
-      throw new Error(errData?.error?.message || `HTTP ${res.status}`);
-    }
+    const query = `/message/${encodeURIComponent(selectedMessageId)}?mailbox=${encodeURIComponent(currentAddress)}`;
+    await requestCatchmail(query, { method: "DELETE" });
 
     selectedMessageId = null;
     selectedMessageDetail = null;
@@ -294,6 +343,10 @@ function startPolling() {
 }
 
 domainSelect.addEventListener("change", syncDomainVisibility);
+modeSelect.addEventListener("change", () => {
+  localStorage.setItem(MODE_STORAGE_KEY, modeSelect.value);
+  if (currentAddress) fetchMailbox();
+});
 applyBtn.addEventListener("click", applyInputs);
 randomBtn.addEventListener("click", () => {
   const domain = getSelectedDomain() || "catchmail.io";
@@ -314,6 +367,11 @@ refreshBtn.addEventListener("click", fetchMailbox);
 deleteMsgBtn.addEventListener("click", deleteSelectedMessage);
 
 // Init
+const savedMode = localStorage.getItem(MODE_STORAGE_KEY);
+if (savedMode && ["auto", "direct", "proxy"].includes(savedMode)) {
+  modeSelect.value = savedMode;
+}
+
 const saved = localStorage.getItem(STORAGE_KEY);
 if (saved && saved.includes("@")) {
   setActiveAddress(saved, true);

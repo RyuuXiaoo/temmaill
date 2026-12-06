@@ -39,6 +39,14 @@
           <label for="customDomainInput">Domain Kustom</label>
           <input type="text" id="customDomainInput" placeholder="domainanda.com" autocomplete="off" />
         </div>
+        <div class="input-group">
+          <label for="modeSelect">Mode Request</label>
+          <select id="modeSelect">
+            <option value="auto">Otomatis (Direct + Proxy Fallback)</option>
+            <option value="direct">Langsung ke Catchmail API</option>
+            <option value="proxy">Lewat /api/catchmail (Vercel Proxy)</option>
+          </select>
+        </div>
       </div>
 
       <div class="active-address-bar">
@@ -86,7 +94,7 @@
     </main>
 
     <footer class="footer-note">
-      Catatan: Endpoint publik Catchmail (<code>https://api.catchmail.io/api/v1</code>) bersifat terbuka untuk alamat yang diketahui. Jangan gunakan untuk data rahasia atau akun penting.
+      Catatan: Jika request langsung dari browser terblokir CORS/jaringan, aktifkan serverless proxy <code>/api/catchmail.js</code> saat deploy di Vercel.
     </footer>
   </div>
 

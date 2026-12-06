@@ -1,13 +1,11 @@
-# TempMail Catchmail (Web Generator Email Sementara)
+# TempMail Catchmail v2
 
-Web generator email sementara berbasis statis (`HTML`, `CSS`, `JavaScript`) yang terhubung langsung ke **Catchmail REST API v1** (`https://api.catchmail.io/api/v1`).
+Versi perbaikan untuk mengatasi error `Gagal memuat kotak masuk: Failed to fetch` saat di-host di Vercel / browser.
 
-## Fitur
-- Buat alamat acak atau pakai username + domain kustom (`@catchmail.io` atau domain sendiri yang MX-nya mengarah ke `smtp.catchmail.io`).
-- Daftar pesan masuk via `GET /api/v1/mailbox?address=...`.
-- Baca detail pesan (HTML / Plain Text + lampiran) via `GET /api/v1/message/{id}?mailbox=...`.
-- Hapus pesan via `DELETE /api/v1/message/{id}?mailbox=...`.
-- Auto-refresh opsional (default tiap 8 detik).
+## Apa yang diperbaiki?
+1. **Fallback Proxy (`/api/catchmail.js` + `vercel.json`)**: Jika panggilan langsung (`https://api.catchmail.io/api/v1`) dari browser gagal karena CORS, pemblokiran jaringan/ISP/DNS, atau kendala koneksi langsung, aplikasi otomatis mencoba lewat endpoint serverless `/api/catchmail` di Vercel.
+2. **Pilihan Mode Request**: Bisa dipilih antara **Otomatis**, **Langsung ke Catchmail API**, atau **Lewat /api/catchmail**.
+3. **Pesan error lebih jelas**: Menampilkan penyebab umum (`Failed to fetch`) agar mudah dicek.
 
-## Cara Menjalankan
-Cukup jalankan static server (misal VS Code Live Server atau `python3 -m http.server 8080`) di dalam folder proyek, lalu buka di browser.
+## Catatan Domain Kustom (`xs-pedia.cyou`)
+Agar email masuk ke `testing@xs-pedia.cyou` dapat diterima Catchmail, record **MX** domain `xs-pedia.cyou` harus diarahkan ke server MX Catchmail (`smtp.catchmail.io`) sesuai konfigurasi domain Catchmail.

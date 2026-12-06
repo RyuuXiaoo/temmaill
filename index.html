@@ -14,81 +14,162 @@
     <header class="comic-hero">
       <h1 class="comic-title">POW! MAIL</h1>
       <p class="comic-tagline">Email sementara, pesan masuk otomatis!</p>
+      <nav class="page-nav" aria-label="Navigasi Halaman">
+        <button type="button" id="navMailBtn" class="nav-pill active">Mailbox</button>
+        <button type="button" id="navDocsBtn" class="nav-pill">Dokumentasi Gmail</button>
+      </nav>
     </header>
 
-    <section class="comic-card generator-box">
-      <div class="input-row">
-        <input
-          type="text"
-          id="usernameInput"
-          class="comic-input"
-          placeholder="username"
-          autocomplete="off"
-          spellcheck="false"
-        />
-        <select id="domainSelect" class="comic-select" aria-label="Domain">
-          <option value="xs-pedia.cyou" selected>xs-pedia.cyou</option>
-        </select>
-      </div>
-
-      <div class="btn-grid">
-        <button type="button" id="copyBtn" class="comic-btn btn-blue">COPY</button>
-        <button type="button" id="linkBtn" class="comic-btn btn-purple">LINK</button>
-        <button type="button" id="randomBtn" class="comic-btn btn-yellow">ACAK</button>
-        <button type="button" id="refreshBtn" class="comic-btn btn-green">REFRESH</button>
-      </div>
-
-      <div class="active-email-box" id="activeEmailBox" title="Alamat email aktif">
-        <span id="activeEmailText">-</span>
-      </div>
-
-      <div class="status-row">
-        <span class="status-dot" id="statusDot"></span>
-        <span id="statusText">Online • cek otomatis tiap 6 detik</span>
-      </div>
-
-      <div class="notice-text" id="noticeText" role="status" aria-live="polite"></div>
-    </section>
-
-    <section class="comic-card inbox-box">
-      <div class="inbox-header">
-        <div class="inbox-title-group">
-          <span class="mail-icon" aria-hidden="true">📬</span>
-          <h2 class="inbox-title">KOTAK MASUK</h2>
+    <div id="mailboxView">
+      <section class="comic-card generator-box">
+        <div class="input-row">
+          <input
+            type="text"
+            id="usernameInput"
+            class="comic-input"
+            placeholder="username"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <select id="domainSelect" class="comic-select" aria-label="Domain">
+            <option value="xs-pedia.cyou" selected>xs-pedia.cyou</option>
+          </select>
         </div>
-        <span class="inbox-meta" id="inboxMeta">0 pesan</span>
-      </div>
 
-      <div id="messageList" class="message-list">
-        <div class="waiting-state">
-          <div class="spinner-ring" aria-hidden="true"></div>
-          <div class="waiting-bubble">Menunggu pesan masuk..</div>
+        <div class="btn-grid">
+          <button type="button" id="copyBtn" class="comic-btn btn-blue">COPY</button>
+          <button type="button" id="linkBtn" class="comic-btn btn-purple">LINK</button>
+          <button type="button" id="randomBtn" class="comic-btn btn-yellow">ACAK</button>
+          <button type="button" id="refreshBtn" class="comic-btn btn-green">REFRESH</button>
         </div>
-      </div>
 
-      <div id="messageDetailPanel" class="detail-panel hidden">
-        <div class="detail-toolbar">
-          <button type="button" id="backToListBtn" class="comic-btn btn-small btn-yellow">← Daftar</button>
-          <div class="detail-tabs">
-            <button type="button" id="tabHtmlBtn" class="tab-pill active" data-tab="html">HTML</button>
-            <button type="button" id="tabTextBtn" class="tab-pill" data-tab="text">Plain Text</button>
+        <div class="sub-action-row">
+          <button type="button" id="createEmailBtn" class="comic-btn btn-small btn-blue">BUAT EMAIL</button>
+          <button type="button" id="latestMsgBtn" class="comic-btn btn-small btn-yellow">PESAN TERBARU</button>
+        </div>
+
+        <div class="active-email-box" id="activeEmailBox" title="Alamat email aktif">
+          <span id="activeEmailText">-</span>
+        </div>
+
+        <div class="status-row">
+          <span class="status-dot" id="statusDot"></span>
+          <span id="statusText">Online • cek otomatis tiap 6 detik</span>
+        </div>
+
+        <div class="notice-text" id="noticeText" role="status" aria-live="polite"></div>
+      </section>
+
+      <section class="comic-card inbox-box">
+        <div class="inbox-header">
+          <div class="inbox-title-group">
+            <span class="mail-icon" aria-hidden="true">📬</span>
+            <h2 class="inbox-title">KOTAK MASUK</h2>
           </div>
-          <button type="button" id="deleteBtn" class="comic-btn btn-small btn-red">Hapus</button>
+          <span class="inbox-meta" id="inboxMeta">0 pesan</span>
         </div>
 
-        <div class="gmail-header">
-          <div class="gmail-subject" id="detailSubject">-</div>
-          <div class="gmail-meta-line">
-            <span class="gmail-sender" id="detailFrom">-</span>
-            <span class="gmail-date" id="detailDate">-</span>
+        <div id="messageList" class="message-list">
+          <div class="waiting-state">
+            <div class="spinner-ring" aria-hidden="true"></div>
+            <div class="waiting-bubble">Menunggu pesan masuk..</div>
           </div>
-          <div class="gmail-to" id="detailTo">kepada: -</div>
         </div>
 
-        <div id="detailBodyWrap" class="detail-body-wrap"></div>
-        <div id="detailAttachments" class="detail-attachments hidden"></div>
-      </div>
-    </section>
+        <div id="messageDetailPanel" class="detail-panel hidden">
+          <div class="detail-toolbar">
+            <button type="button" id="backToListBtn" class="comic-btn btn-small btn-yellow">← Daftar</button>
+            <div class="detail-tabs">
+              <button type="button" id="tabHtmlBtn" class="tab-pill active" data-tab="html">HTML</button>
+              <button type="button" id="tabTextBtn" class="tab-pill" data-tab="text">Plain Text</button>
+            </div>
+            <button type="button" id="deleteBtn" class="comic-btn btn-small btn-red">Hapus</button>
+          </div>
+
+          <div class="gmail-header">
+            <div class="gmail-subject" id="detailSubject">-</div>
+            <div class="gmail-meta-line">
+              <span class="gmail-sender" id="detailFrom">-</span>
+              <span class="gmail-date" id="detailDate">-</span>
+            </div>
+            <div class="gmail-to" id="detailTo">kepada: -</div>
+          </div>
+
+          <div id="detailBodyWrap" class="detail-body-wrap"></div>
+          <div id="detailAttachments" class="detail-attachments hidden"></div>
+        </div>
+      </section>
+    </div>
+
+    <div id="docsView" class="hidden">
+      <section class="comic-card docs-card">
+        <div class="docs-top-bar">
+          <h2 class="inbox-title">DOKUMENTASI GMAIL API</h2>
+          <button type="button" id="backFromDocsBtn" class="comic-btn btn-small btn-green">← Kembali</button>
+        </div>
+        <p class="docs-lead">
+          Referensi ringkas integrasi <strong>Gmail REST API v1</strong> (OAuth 2.0, endpoint pesan &amp; thread, serta contoh request) untuk mengirim/membaca email ke alamat sementara.
+        </p>
+
+        <div class="docs-section">
+          <h3>1. Base URL &amp; Scope OAuth</h3>
+          <pre class="docs-code">Base URL : https://gmail.googleapis.com/gmail/v1
+Auth     : Bearer &lt;ACCESS_TOKEN&gt;
+Scopes   :
+- https://www.googleapis.com/auth/gmail.readonly
+- https://www.googleapis.com/auth/gmail.send
+- https://www.googleapis.com/auth/gmail.modify</pre>
+        </div>
+
+        <div class="docs-section">
+          <h3>2. Endpoint Utama Gmail API</h3>
+          <div class="docs-endpoint-list">
+            <div class="endpoint-item">
+              <span class="badge-get">GET</span>
+              <code>/users/{userId}/messages?q=...</code>
+              <p>Mengambil daftar ID pesan (gunakan <code>userId = "me"</code> untuk akun terautentikasi).</p>
+            </div>
+            <div class="endpoint-item">
+              <span class="badge-get">GET</span>
+              <code>/users/{userId}/messages/{id}?format=full</code>
+              <p>Mengambil detail pesan lengkap (header <code>Subject</code>, <code>From</code>, <code>To</code>, <code>Date</code>, body/payload, dan attachment).</p>
+            </div>
+            <div class="endpoint-item">
+              <span class="badge-post">POST</span>
+              <code>/users/{userId}/messages/send</code>
+              <p>Mengirim email (misal mengirim OTP/verifikasi ke <code>testing@xs-pedia.cyou</code>) menggunakan payload RFC 2822 ber-encoding base64url.</p>
+            </div>
+            <div class="endpoint-item">
+              <span class="badge-post">POST</span>
+              <code>/users/{userId}/messages/{id}/trash</code>
+              <p>Memindahkan pesan ke Trash; untuk hapus permanen gunakan <code>DELETE /users/{userId}/messages/{id}</code>.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="docs-section">
+          <h3>3. Contoh Request (JavaScript / Fetch)</h3>
+          <pre class="docs-code">// Ambil pesan terbaru di Gmail API
+const res = await fetch(
+  "https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=10&q=to:xs-pedia.cyou",
+  {
+    headers: {
+      Authorization: "Bearer YOUR_GOOGLE_OAUTH_TOKEN"
+    }
+  }
+);
+const data = await res.json();
+console.log(data.messages);</pre>
+        </div>
+
+        <div class="docs-section">
+          <h3>4. Sinkronisasi dengan Catchmail di Web Ini</h3>
+          <p class="docs-note">
+            Untuk menerima email masuk di halaman <strong>Mailbox</strong>, pastikan DNS domain <code>xs-pedia.cyou</code> memiliki record <code>MX</code> ke <code>smtp.catchmail.io</code> (Priority <code>10</code>), lalu pantau kotak masuk melalui <code>/api/v1/mailbox</code> &amp; <code>/api/v1/message/{id}</code>.
+          </p>
+        </div>
+      </section>
+    </div>
   </div>
 
   <script src="app.js"></script>

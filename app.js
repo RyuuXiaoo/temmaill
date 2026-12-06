@@ -3,12 +3,34 @@ const PROXY_API = "/api/catchmail";
 const CUSTOM_DOMAIN = "xs-pedia.cyou";
 const STORAGE_ADDR = "pow_catchmail_addr";
 
+const FIRST_NAMES = [
+  "aruna", "bagas", "citra", "dimas", "eka", "fajar", "gita", "hendra",
+  "indah", "joko", "kirana", "lukman", "maya", "naufal", "oka", "putri",
+  "rizky", "salsa", "taufik", "ulia", "vina", "wira", "yuni", "zaki",
+  "adrian", "bima", "chandra", "deni", "elena", "felix", "galih", "hana"
+];
+
+const GOOD_WORDS = [
+  "senja", "angkasa", "samudra", "pelita", "cakrawala", "bayu", "kencana",
+  "mutiara", "lentera", "aroma", "cendana", "nirwana", "surya", "bintang",
+  "rembulan", "merpati", "anggrek", "samudera", "harmoni", "karsa", "citra",
+  "mega", "fajar", "nusa", "ruang", "padi", "kopi", "teh", "langit", "awan"
+];
+
+const navMailBtn = document.getElementById("navMailBtn");
+const navDocsBtn = document.getElementById("navDocsBtn");
+const backFromDocsBtn = document.getElementById("backFromDocsBtn");
+const mailboxView = document.getElementById("mailboxView");
+const docsView = document.getElementById("docsView");
+
 const usernameInput = document.getElementById("usernameInput");
 const domainSelect = document.getElementById("domainSelect");
 const copyBtn = document.getElementById("copyBtn");
 const linkBtn = document.getElementById("linkBtn");
 const randomBtn = document.getElementById("randomBtn");
 const refreshBtn = document.getElementById("refreshBtn");
+const createEmailBtn = document.getElementById("createEmailBtn");
+const latestMsgBtn = document.getElementById("latestMsgBtn");
 const activeEmailText = document.getElementById("activeEmailText");
 const statusDot = document.getElementById("statusDot");
 const statusText = document.getElementById("statusText");
@@ -34,6 +56,21 @@ let selectedDetail = null;
 let bodyMode = "html";
 let timer = null;
 
+function switchPage(pageName, updateHash = true) {
+  const isDocs = pageName === "docs";
+  mailboxView.classList.toggle("hidden", isDocs);
+  docsView.classList.toggle("hidden", !isDocs);
+  navMailBtn.classList.toggle("active", !isDocs);
+  navDocsBtn.classList.toggle("active", isDocs);
+
+  if (updateHash) {
+    const targetHash = isDocs ? "#gmail-docs" : "";
+    if (window.location.hash !== targetHash) {
+      history.replaceState(null, "", window.location.pathname + targetHash);
+    }
+  }
+}
+
 function setNotice(msg, kind = "") {
   noticeText.textContent = msg;
   noticeText.className = "notice-text" + (kind ? ` ${kind}` : "");
@@ -44,19 +81,25 @@ function setOnlineStatus(ok, text) {
   statusText.textContent = text;
 }
 
+function pick(arr) {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
 function randomUsername() {
-  const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
-  let s = "";
-  for (let i = 0; i < 8; i++) {
-    s += chars[Math.floor(Math.random() * chars.length)];
+  const num = Math.floor(10 + Math.random() * 890);
+  const style = Math.floor(Math.random() * 3);
+  if (style === 0) {
+    return `${pick(FIRST_NAMES)}.${pick(GOOD_WORDS)}${num}`;
   }
-  return s;
+  if (style === 1) {
+    return `${pick(GOOD_WORDS)}_${pick(FIRST_NAMES)}${Math.floor(1 + Math.random() * 99)}`;
+  }
+  return `${pick(FIRST_NAMES)}${pick(GOOD_WORDS)}${num}`;
 }
 
 function parseAddressFromPath() {
   const rawPath = decodeURIComponent(window.location.pathname || "/").replace(/^\/+|\/+$/g, "");
   if (!rawPath) return "";
-  // Support /testing@xs-pedia.cyou or /testing
   if (rawPath.includes("@")) {
     const clean = rawPath.trim().toLowerCase();
     const parts = clean.split("@");
@@ -127,9 +170,10 @@ async function callCatchmail(pathAndQuery, method = "GET") {
   throw lastErr || new Error("Gagal terhubung ke Catchmail API");
 }
 
-async function loadMailbox() {
+async function loadMailbox(autoOpenLatest = false) {
   if (!currentEmail) return;
   refreshBtn.disabled = true;
+  latestMsgBtn.disabled = true;
   try {
     const q = `/mailbox?address=${encodeURIComponent(currentEmail)}&page=1&page_size=50`;
     const data = await callCatchmail(q, "GET");
@@ -139,11 +183,19 @@ async function loadMailbox() {
     setOnlineStatus(true, "Online • cek otomatis tiap 6 detik");
     setNotice("", "");
     renderList();
+
+    if (autoOpenLatest && messages.length > 0) {
+      await openDetail(messages[0].id);
+      setNotice("Menampilkan pesan terbaru.", "ok");
+    } else if (autoOpenLatest && messages.length === 0) {
+      setNotice("Belum ada pesan masuk di kotak masuk ini.", "err");
+    }
   } catch (err) {
     setOnlineStatus(false, "Offline / gagal cek");
     setNotice(`Gagal memuat: ${err.message}`, "err");
   } finally {
     refreshBtn.disabled = false;
+    latestMsgBtn.disabled = false;
   }
 }
 
@@ -272,7 +324,7 @@ async function deleteMessage() {
     await callCatchmail(q, "DELETE");
     closeDetail();
     setNotice("Pesan dihapus.", "ok");
-    await loadMailbox();
+    await loadMailbox(false);
   } catch (err) {
     setNotice(`Gagal hapus: ${err.message}`, "err");
   } finally {
@@ -293,6 +345,10 @@ function escapeAttr(s) {
   return escapeHtml(s);
 }
 
+navMailBtn.addEventListener("click", () => switchPage("mail", true));
+navDocsBtn.addEventListener("click", () => switchPage("docs", true));
+backFromDocsBtn.addEventListener("click", () => switchPage("mail", true));
+
 usernameInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") {
     const u = usernameInput.value.trim() || randomUsername();
@@ -305,13 +361,25 @@ usernameInput.addEventListener("change", () => {
   applyEmail(`${u}@${CUSTOM_DOMAIN}`, true);
 });
 
+createEmailBtn.addEventListener("click", () => {
+  const raw = usernameInput.value.trim();
+  const u = raw ? raw.toLowerCase().replace(/[^a-z0-9._+-]/g, "") : randomUsername();
+  applyEmail(`${u}@${CUSTOM_DOMAIN}`, true);
+  setNotice(`Email aktif dibuat: ${u}@${CUSTOM_DOMAIN}`, "ok");
+});
+
+latestMsgBtn.addEventListener("click", () => {
+  loadMailbox(true);
+});
+
 randomBtn.addEventListener("click", () => {
-  applyEmail(`${randomUsername()}@${CUSTOM_DOMAIN}`, true);
-  setNotice("Email acak dibuat.", "ok");
+  const generated = randomUsername();
+  applyEmail(`${generated}@${CUSTOM_DOMAIN}`, true);
+  setNotice(`Username acak: ${generated}`, "ok");
 });
 
 refreshBtn.addEventListener("click", () => {
-  loadMailbox();
+  loadMailbox(false);
 });
 
 copyBtn.addEventListener("click", async () => {
@@ -352,9 +420,13 @@ window.addEventListener("popstate", () => {
   if (fromUrl) {
     applyEmail(fromUrl, false);
   }
+  switchPage(window.location.hash === "#gmail-docs" ? "docs" : "mail", false);
 });
 
-// Startup priority: URL path (/testing@xs-pedia.cyou) -> localStorage -> random @xs-pedia.cyou
+if (window.location.hash === "#gmail-docs") {
+  switchPage("docs", false);
+}
+
 const urlEmail = parseAddressFromPath();
 const savedEmail = localStorage.getItem(STORAGE_ADDR);
 if (urlEmail) {
@@ -368,6 +440,6 @@ if (urlEmail) {
 
 timer = setInterval(() => {
   if (currentEmail && document.visibilityState === "visible") {
-    loadMailbox();
+    loadMailbox(false);
   }
 }, 6000);

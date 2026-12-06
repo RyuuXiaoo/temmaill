@@ -16,9 +16,7 @@ export default async function handler(req, res) {
 
     const upstreamRes = await fetch(targetUrl, {
       method: req.method,
-      headers: {
-        Accept: "application/json"
-      }
+      headers: { Accept: "application/json" }
     });
 
     const text = await upstreamRes.text();
@@ -30,6 +28,7 @@ export default async function handler(req, res) {
   } catch (err) {
     return res.status(502).json({
       error: {
+        code: "proxy_error",
         message: `Proxy error: ${err?.message || "Failed to reach Catchmail API"}`
       }
     });

@@ -3,20 +3,6 @@ const PROXY_API = "/api/catchmail";
 const CUSTOM_DOMAIN = "xs-pedia.cyou";
 const STORAGE_ADDR = "pow_catchmail_addr";
 
-const FIRST_NAMES = [
-  "aruna", "bagas", "citra", "dimas", "eka", "fajar", "gita", "hendra",
-  "indah", "joko", "kirana", "lukman", "maya", "naufal", "oka", "putri",
-  "rizky", "salsa", "taufik", "ulia", "vina", "wira", "yuni", "zaki",
-  "adrian", "bima", "chandra", "deni", "elena", "felix", "galih", "hana"
-];
-
-const GOOD_WORDS = [
-  "senja", "angkasa", "samudra", "pelita", "cakrawala", "bayu", "kencana",
-  "mutiara", "lentera", "aroma", "cendana", "nirwana", "surya", "bintang",
-  "rembulan", "merpati", "anggrek", "samudera", "harmoni", "karsa", "citra",
-  "mega", "fajar", "nusa", "ruang", "padi", "kopi", "teh", "langit", "awan"
-];
-
 const usernameInput = document.getElementById("usernameInput");
 const domainSelect = document.getElementById("domainSelect");
 const copyBtn = document.getElementById("copyBtn");
@@ -58,25 +44,19 @@ function setOnlineStatus(ok, text) {
   statusText.textContent = text;
 }
 
-function pick(arr) {
-  return arr[Math.floor(Math.random() * arr.length)];
-}
-
 function randomUsername() {
-  const num = Math.floor(10 + Math.random() * 890); // 10 - 899
-  const style = Math.floor(Math.random() * 3);
-  if (style === 0) {
-    return `${pick(FIRST_NAMES)}.${pick(GOOD_WORDS)}${num}`;
+  const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+  let s = "";
+  for (let i = 0; i < 8; i++) {
+    s += chars[Math.floor(Math.random() * chars.length)];
   }
-  if (style === 1) {
-    return `${pick(GOOD_WORDS)}_${pick(FIRST_NAMES)}${Math.floor(1 + Math.random() * 99)}`;
-  }
-  return `${pick(FIRST_NAMES)}${pick(GOOD_WORDS)}${num}`;
+  return s;
 }
 
 function parseAddressFromPath() {
   const rawPath = decodeURIComponent(window.location.pathname || "/").replace(/^\/+|\/+$/g, "");
   if (!rawPath) return "";
+  // Support /testing@xs-pedia.cyou or /testing
   if (rawPath.includes("@")) {
     const clean = rawPath.trim().toLowerCase();
     const parts = clean.split("@");
@@ -326,9 +306,8 @@ usernameInput.addEventListener("change", () => {
 });
 
 randomBtn.addEventListener("click", () => {
-  const generated = randomUsername();
-  applyEmail(`${generated}@${CUSTOM_DOMAIN}`, true);
-  setNotice(`Username acak: ${generated}`, "ok");
+  applyEmail(`${randomUsername()}@${CUSTOM_DOMAIN}`, true);
+  setNotice("Email acak dibuat.", "ok");
 });
 
 refreshBtn.addEventListener("click", () => {
@@ -375,6 +354,7 @@ window.addEventListener("popstate", () => {
   }
 });
 
+// Startup priority: URL path (/testing@xs-pedia.cyou) -> localStorage -> random @xs-pedia.cyou
 const urlEmail = parseAddressFromPath();
 const savedEmail = localStorage.getItem(STORAGE_ADDR);
 if (urlEmail) {

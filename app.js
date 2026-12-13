@@ -1,7 +1,7 @@
 const BASE_URL = "https://generator.xs-pedia.cyou";
 const PROXY_API = "/api/catchmail"; // relative: selalu same-origin, jalan di domain mana pun
 const DIRECT_API = "https://api.catchmail.io/api/v1";
-const DOMAINS = ["xs-pedia.cyou", "xs-pedia.cv", "xs-pedia.web.id"];
+const DOMAINS = ["xs-pedia.cyou", "xs-pedia.cv"];
 const DEFAULT_DOMAIN = DOMAINS[0];
 const POLL_BASE_MS = 10000;
 const POLL_MAX_MS = 60000;

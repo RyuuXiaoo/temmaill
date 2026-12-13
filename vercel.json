@@ -1,23 +1,11 @@
 {
-  "cleanUrls": true,
-  "headers": [
-    {
-      "source": "/(.*)\\.(css|js)",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "no-cache, must-revalidate"
-        }
-      ]
-    }
-  ],
   "rewrites": [
     {
-      "source": "/api/(.*)",
-      "destination": "/api/$1"
+      "source": "/api/catchmail/(.*)",
+      "destination": "/api/catchmail"
     },
     {
-      "source": "/((?!api/|.*\\.[a-zA-Z0-9]+$).*)",
+      "source": "/((?!api/).*)",
       "destination": "/index.html"
     }
   ]

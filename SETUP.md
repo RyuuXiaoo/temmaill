@@ -2,7 +2,7 @@
 
 Yang HARUS kamu tambahkan hanya ini:
 
-1. Domain (xs-pedia.my.id & xs-pedia.cyou) aktif di Cloudflare
+1. Domain (xs-pedia.cyou, xs-pedia.cv & xs-pedia.web.id) aktif di Cloudflare
 2. Worker (isi: worker/worker.js) + database D1 dengan variabel `DB`
 3. Email Routing catch-all -> kirim ke Worker
 4. Isi `const API` di index.html dengan URL Worker, lalu deploy ke Vercel

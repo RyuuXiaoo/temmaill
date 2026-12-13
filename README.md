@@ -8,4 +8,4 @@ Versi perbaikan untuk mengatasi error `Gagal memuat kotak masuk: Failed to fetch
 3. **Pesan error lebih jelas**: Menampilkan penyebab umum (`Failed to fetch`) agar mudah dicek.
 
 ## Catatan Domain Kustom (`xs-pedia.cyou`)
-Agar email masuk ke `testing@xs-pedia.cyou` dapat diterima Catchmail, record **MX** domain `xs-pedia.cyou` harus diarahkan ke server MX Catchmail (`smtp.catchmail.io`) sesuai konfigurasi domain Catchmail.
+Agar email masuk ke `testing@xs-pedia.cyou` dapat diterima Catchmail, record **MX** domain `xs-pedia.cyou`, `xs-pedia.cv`, dan `xs-pedia.web.id` (masing-masing) harus diarahkan ke server MX Catchmail (`smtp.catchmail.io`) sesuai konfigurasi domain Catchmail.

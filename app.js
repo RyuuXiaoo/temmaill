@@ -143,7 +143,7 @@ function applyEmail(email, updateUrl = false) {
 
 // CatchMail: batas laju 1 permintaan / 20 detik (HTTP 429 + header Retry-After).
 const POLL_MS = 20000;      // jeda cek otomatis: 20 detik (sesuai batas laju CatchMail)
-const SPACING_MS = 20500;   // jarak aman antar request untuk prefetch di latar belakang
+const SPACING_MS = 20200;   // jarak aman antar request untuk prefetch di latar belakang
 let rateLimitUntil = 0;     // kapan boleh request lagi (setelah kena 429)
 let cooldownTotal = 0;
 let lastReqAt = 0;
@@ -214,17 +214,25 @@ function updateRefreshLabel() {
   refreshBtn.textContent = mailboxLoading ? "MEMERIKSA..." : cd > 0 ? `REFRESH (${cd})` : "REFRESH";
 }
 
-// Tampilan status batas laju tanpa menahan isi pesan dengan hitung mundur
+// Tampilan status batas laju: hanya muncul kalau ada yang sedang menunggu isi pesan
 function renderCountdown() {
   const left = cooldownLeftMs();
   const secs = Math.ceil(left / 1000);
-  if (left > 0) {
-    setNotice(`⏳ Batas laju API CatchMail, lanjut otomatis dalam ${secs} detik...`, "");
+  const userWaiting = detailLoading || userBusy > 0;
+  if (left > 0 && userWaiting) {
+    setNotice(`⏳ Menunggu giliran API CatchMail, ${secs} detik...`, "");
   } else if (noticeText.textContent.startsWith("⏳")) {
     setNotice("", "");
   }
-  if (detailLoading && !detailBodyWrap.querySelector(".msg-text-pre") && !detailBodyWrap.querySelector(".msg-iframe")) {
-    detailBodyWrap.innerHTML = `<pre class="msg-text-pre">Memuat konten...</pre>`;
+  if (detailLoading && !selectedDetail) {
+    const wait = Math.max(left, lastReqAt + SPACING_MS - Date.now());
+    const txt = wait > 0 ? `Isi pesan tampil otomatis dalam ${Math.ceil(wait / 1000)} detik...` : "Mengambil isi pesan...";
+    let pre = detailBodyWrap.querySelector(".msg-text-pre[data-loading]");
+    if (!pre) {
+      detailBodyWrap.innerHTML = `<pre class="msg-text-pre" data-loading="1"></pre>`;
+      pre = detailBodyWrap.querySelector("pre");
+    }
+    pre.textContent = txt;
   }
   updateRefreshLabel();
 }
@@ -242,16 +250,20 @@ async function waitCooldown() {
 
 // Semua request dijalankan satu per satu agar tidak saling tabrakan batas laju
 let apiChain = Promise.resolve();
-function callCatchmail(pathAndQuery, method = "GET") {
-  const run = () => callCatchmailRaw(pathAndQuery, method, 0);
+function callCatchmail(pathAndQuery, method = "GET", proxyExtra = "") {
+  const run = () => callCatchmailRaw(pathAndQuery, method, 0, proxyExtra);
   const result = apiChain.then(run, run);
   apiChain = result.catch(() => {});
   return result;
 }
 
-const directBlocked = () => sessionStorage.getItem("xsmail_direct_blocked") === "1";
+// Jalur langsung dianggap diblokir hanya 3 menit (bukan seterusnya), lalu dicoba lagi
+const directBlocked = () => {
+  const t = parseInt(sessionStorage.getItem("xsmail_direct_blocked") || "0", 10);
+  return t > 0 && Date.now() - t < 180000;
+};
 
-async function callCatchmailRaw(pathAndQuery, method, attempt) {
+async function callCatchmailRaw(pathAndQuery, method, attempt, proxyExtra = "") {
   if (cooldownLeftMs() > 25000) {
     throw new Error(`Batas laju API, coba lagi ${Math.ceil(cooldownLeftMs() / 1000)} detik lagi`);
   }
@@ -260,25 +272,29 @@ async function callCatchmailRaw(pathAndQuery, method, attempt) {
   // Langsung ke CatchMail dari browser (jatah batas laju per pengguna).
   // Kalau diblokir CORS, otomatis pindah ke proxy Vercel dan diingat selama sesi.
   const endpoints = directBlocked()
-    ? [`${PROXY_API}${pathAndQuery}`]
-    : [`${DIRECT_API}${pathAndQuery}`, `${PROXY_API}${pathAndQuery}`];
+    ? [`${PROXY_API}${pathAndQuery}${proxyExtra}`]
+    : [`${DIRECT_API}${pathAndQuery}`, `${PROXY_API}${pathAndQuery}${proxyExtra}`];
   let lastErr = null;
 
   try {
     for (const url of endpoints) {
       try {
         lastReqAt = Date.now();
-        const res = await fetch(url, {
-          method,
-          headers: { Accept: "application/json" },
-          cache: "no-store"
-        });
+        const isDirect = url.startsWith(DIRECT_API);
+        const ac = new AbortController();
+        const to = setTimeout(() => ac.abort(), isDirect ? 6000 : 25000);
+        let res;
+        try {
+          res = await fetch(url, { method, headers: { Accept: "application/json" }, cache: "no-store", signal: ac.signal });
+        } finally {
+          clearTimeout(to);
+        }
 
         if (res.status === 429) {
           const retryAfter = parseInt(res.headers.get("retry-after") || "", 10);
           const secs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 20;
           rateLimitUntil = Date.now() + secs * 1000;
-          if (attempt < 2) return await callCatchmailRaw(pathAndQuery, method, attempt + 1);
+          if (attempt < 2) return await callCatchmailRaw(pathAndQuery, method, attempt + 1, proxyExtra);
           throw new Error(`Batas laju terlampaui, tunggu ${secs} detik`);
         }
 
@@ -301,7 +317,7 @@ async function callCatchmailRaw(pathAndQuery, method, attempt) {
       } catch (err) {
         lastErr = err;
         if (!err.fromApi && !/Batas laju/.test(err.message) && url.startsWith(DIRECT_API)) {
-          sessionStorage.setItem("xsmail_direct_blocked", "1"); // kemungkinan CORS
+          sessionStorage.setItem("xsmail_direct_blocked", String(Date.now())); // kemungkinan CORS
         }
         if (err.fromApi || /Batas laju/.test(err.message)) break;
       }
@@ -403,8 +419,18 @@ async function loadMailbox(autoOpenLatest = false, manual = false) {
   const email = currentEmail;
   try {
     const q = `/mailbox?address=${encodeURIComponent(email)}&page=1&page_size=50`;
-    const data = await callCatchmail(q, "GET");
+    // lewat proxy: minta sekalian isi pesan terbaru yang belum tersimpan (1 panggilan, tanpa menunggu lagi)
+    const cachedIds = [...detailCache.keys()]
+      .filter((k) => k.startsWith(`${email}|`))
+      .map((k) => k.slice(email.length + 1))
+      .slice(-30);
+    const extra = `&with_latest=1&cached=${encodeURIComponent(cachedIds.join(","))}`;
+    const data = await callCatchmail(q, "GET", extra);
     if (email !== currentEmail) return;
+    if (data && data.latest && data.latest.id) {
+      saveDetail(`${email}|${data.latest.id}`, data.latest);
+      delete data.latest;
+    }
 
     const fresh = Array.isArray(data.messages) ? data.messages : [];
     const knownIds = new Set(messages.map((m) => m.id));
@@ -428,6 +454,8 @@ async function loadMailbox(autoOpenLatest = false, manual = false) {
     if (changed) renderList();
     if (newCount > 0 && knownIds.size > 0) {
       setNotice(`📩 ${newCount} pesan baru masuk!`, "ok");
+      // langsung tampilkan pesan terbaru kalau tidak sedang membuka pesan lain
+      if (!selectedId && !autoOpenLatest && messages.length) openDetail(messages[0].id);
     }
 
     if (autoOpenLatest && messages.length > 0) {
@@ -846,7 +874,7 @@ timer = setInterval(() => {
   const now = Date.now();
   const cd = cooldownLeftMs();
 
-  if (cd > 0) {
+  if (cd > 0 || detailLoading) {
     renderCountdown();
   } else if (noticeText.textContent.startsWith("⏳")) {
     setNotice("", "");

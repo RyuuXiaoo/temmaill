@@ -1,4 +1,4 @@
-# POW! Mail — Setup (Cloudflare + Vercel)
+# XS-Pedia Mail — Setup (Cloudflare + Vercel)
 
 Yang HARUS kamu tambahkan hanya ini:
 

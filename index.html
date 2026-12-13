@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>POW! MAIL — Catchmail</title>
+  <title>XS-PEDIA MAIL — Email Sementara</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=5" />
 </head>
 <body>
   <div class="page-wrap">
     <header class="comic-hero">
-      <h1 class="comic-title">POW! MAIL</h1>
+      <h1 class="comic-title">XS-PEDIA MAIL</h1>
       <p class="comic-tagline">Email sementara, pesan masuk otomatis!</p>
       <nav class="page-nav" aria-label="Navigasi Halaman">
         <button type="button" id="navMailBtn" class="nav-pill active">Mailbox</button>
@@ -56,7 +56,7 @@
 
         <div class="status-row">
           <span class="status-dot" id="statusDot"></span>
-          <span id="statusText">Online • cek otomatis tiap 20 detik</span>
+          <span id="statusText">Online • cek otomatis tiap 30 detik</span>
         </div>
 
         <div class="notice-text" id="noticeText" role="status" aria-live="polite"></div>
@@ -80,7 +80,7 @@
 
         <div id="messageDetailPanel" class="detail-panel hidden">
           <div class="detail-toolbar">
-            <button type="button" id="backToListBtn" class="comic-btn btn-small btn-yellow">← Daftar</button>
+            <button type="button" id="backToListBtn" class="comic-btn btn-small btn-yellow">✕ Tutup</button>
             <div class="detail-tabs">
               <button type="button" id="tabHtmlBtn" class="tab-pill active" data-tab="html">HTML</button>
               <button type="button" id="tabTextBtn" class="tab-pill" data-tab="text">Plain Text</button>
@@ -179,6 +179,6 @@ console.log("Pesan terbaru:", latestMessage);</pre>
     </div>
   </div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>XS-PEDIA MAIL — Email Sementara</title>
+  <title>POW! MAIL — Catchmail</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=7" />
+  <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <div class="page-wrap">
     <header class="comic-hero">
-      <h1 class="comic-title">XS-PEDIA MAIL</h1>
+      <h1 class="comic-title">POW! MAIL</h1>
       <p class="comic-tagline">Email sementara, pesan masuk otomatis!</p>
       <nav class="page-nav" aria-label="Navigasi Halaman">
         <button type="button" id="navMailBtn" class="nav-pill active">Mailbox</button>
@@ -33,8 +33,6 @@
           />
           <select id="domainSelect" class="comic-select" aria-label="Domain">
             <option value="xs-pedia.cyou" selected>xs-pedia.cyou</option>
-            <option value="xs-pedia.cv">xs-pedia.cv</option>
-            <option value="xs-pedia.web.id">xs-pedia.web.id</option>
           </select>
         </div>
 
@@ -54,11 +52,9 @@
           <span id="activeEmailText">-</span>
         </div>
 
-        <div id="refreshWarn" class="refresh-warn hidden" role="alert" aria-live="assertive"></div>
-
         <div class="status-row">
           <span class="status-dot" id="statusDot"></span>
-          <span id="statusText">Online • cek otomatis tiap 20 detik</span>
+          <span id="statusText">Online • cek otomatis tiap 6 detik</span>
         </div>
 
         <div class="notice-text" id="noticeText" role="status" aria-live="polite"></div>
@@ -82,7 +78,7 @@
 
         <div id="messageDetailPanel" class="detail-panel hidden">
           <div class="detail-toolbar">
-            <button type="button" id="backToListBtn" class="comic-btn btn-small btn-yellow">✕ Tutup</button>
+            <button type="button" id="backToListBtn" class="comic-btn btn-small btn-yellow">← Daftar</button>
             <div class="detail-tabs">
               <button type="button" id="tabHtmlBtn" class="tab-pill active" data-tab="html">HTML</button>
               <button type="button" id="tabTextBtn" class="tab-pill" data-tab="text">Plain Text</button>
@@ -97,7 +93,6 @@
               <span class="gmail-date" id="detailDate">-</span>
             </div>
             <div class="gmail-to" id="detailTo">kepada: -</div>
-            <div class="msg-row-id detail-id" id="detailId"></div>
           </div>
 
           <div id="detailBodyWrap" class="detail-body-wrap"></div>
@@ -113,216 +108,63 @@
           <button type="button" id="backFromDocsBtn" class="comic-btn btn-small btn-green">← Kembali</button>
         </div>
         <p class="docs-lead">
-          API publik tanpa API key. Endpoint di sini terhubung langsung ke CatchMail, jadi <strong>format respons, field (termasuk <code>id</code>), kode status, dan error-nya sama persis</strong> dengan CatchMail. Cukup ganti base URL <code>https://api.catchmail.io</code> menjadi <strong id="baseUrlText">domain kamu</strong>.
+          Akses API publik tanpa API key menggunakan base url <strong>https://generator.xs-pedia.cyou</strong> untuk membuat/acak email dan mengecek kotak masuk maupun pesan terbaru.
         </p>
 
         <div class="docs-section">
           <h3>1. Base URL &amp; Autentikasi</h3>
-          <pre class="docs-code">Base URL : {{BASE}}/api/v1
-API Key  : Tidak diperlukan
-Domain   : xs-pedia.cyou, xs-pedia.cv, xs-pedia.web.id
-Batas    : 1 permintaan per 20 detik (HTTP 429 + header Retry-After)
-Alias    : {{BASE}}/api/catchmail/... (sama, untuk kode lama)</pre>
+          <pre class="docs-code">Base URL : https://generator.xs-pedia.cyou
+API Key  : Tidak diperlukan (tanpa API key)
+Domain   : xs-pedia.cyou</pre>
         </div>
 
         <div class="docs-section">
-          <h3>2. Daftar Pesan Kotak Surat</h3>
-          <div class="endpoint-item">
-            <span class="badge-get">GET</span><code>/api/v1/mailbox</code>
-            <p>Mengambil semua pesan untuk alamat email tertentu. Setiap pesan punya <strong>id</strong> yang dipakai untuk membuka, mengunduh lampiran, atau menghapus pesan.</p>
-          </div>
-          <table class="docs-table">
-            <thead><tr><th>Nama</th><th>Tipe</th><th>Wajib</th><th>Deskripsi</th></tr></thead>
-            <tbody>
-              <tr><td><code>address</code></td><td>string</td><td>✓</td><td>Alamat email lengkap (contoh: test@xs-pedia.cyou)</td></tr>
-              <tr><td><code>page</code></td><td>integer</td><td>-</td><td>Nomor halaman (default: 1)</td></tr>
-              <tr><td><code>page_size</code></td><td>integer</td><td>-</td><td>Jumlah pesan per halaman (default 50, maksimum 100)</td></tr>
-            </tbody>
-          </table>
-          <div class="code-tabs">
-            <div class="detail-tabs">
-              <button type="button" class="tab-pill active" data-tab="curl">cURL</button>
-              <button type="button" class="tab-pill" data-tab="js">JavaScript</button>
-              <button type="button" class="tab-pill" data-tab="py">Python</button>
+          <h3>2. Endpoint Utama</h3>
+          <div class="docs-endpoint-list">
+            <div class="endpoint-item">
+              <span class="badge-get">GET</span>
+              <code>/api/catchmail/mailbox?address=nama@xs-pedia.cyou&amp;page=1&amp;page_size=50</code>
+              <p>Mengambil daftar pesan masuk untuk alamat email tertentu (tidak perlu API key).</p>
             </div>
-            <pre class="docs-code" data-panel="curl">curl "{{BASE}}/api/v1/mailbox?address=test@xs-pedia.cyou"</pre>
-            <pre class="docs-code hidden" data-panel="js">const res = await fetch(
-  "{{BASE}}/api/v1/mailbox?address=" + encodeURIComponent("test@xs-pedia.cyou")
+            <div class="endpoint-item">
+              <span class="badge-get">GET</span>
+              <code>/api/catchmail/message/{id}?mailbox=nama@xs-pedia.cyou</code>
+              <p>Mengambil detail isi pesan (subject, from, to, date, body HTML/text, dan lampiran).</p>
+            </div>
+            <div class="endpoint-item">
+              <span class="badge-delete">DELETE</span>
+              <code>/api/catchmail/message/{id}?mailbox=nama@xs-pedia.cyou</code>
+              <p>Menghapus pesan pada kotak masuk alamat email terkait.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="docs-section">
+          <h3>3. Contoh Request (JavaScript / Fetch)</h3>
+          <pre class="docs-code">// Buat / pilih email lalu cek pesan terbaru tanpa API key
+const BASE_URL = "https://generator.xs-pedia.cyou";
+const email = "aruna.senja142@xs-pedia.cyou";
+
+const res = await fetch(
+  `${BASE_URL}/api/catchmail/mailbox?address=${encodeURIComponent(email)}&page=1&page_size=20`
 );
 const data = await res.json();
-console.log(data.messages[0].id); // id pesan terbaru</pre>
-            <pre class="docs-code hidden" data-panel="py">import requests
 
-r = requests.get("{{BASE}}/api/v1/mailbox",
-                 params={"address": "test@xs-pedia.cyou"})
-data = r.json()
-print(data["messages"][0]["id"])  # id pesan terbaru</pre>
-          </div>
-          <h4 class="docs-sub">Respons</h4>
-          <pre class="docs-code">{
-  "address": "test@xs-pedia.cyou",
-  "page": 1,
-  "page_size": 50,
-  "count": 1,
-  "total": 1,
-  "messages": [
-    {
-      "id": "abc123",
-      "mailbox": "test@xs-pedia.cyou",
-      "from": "sender@example.com",
-      "subject": "Selamat datang!",
-      "date": "2024-01-15T10:30:00+00:00",
-      "size": 1234
-    }
-  ]
-}</pre>
+// Pesan terbaru berada di indeks pertama (messages[0])
+const latestMessage = data.messages?.[0] || null;
+console.log("Pesan terbaru:", latestMessage);</pre>
         </div>
 
         <div class="docs-section">
-          <h3>3. Detail Pesan</h3>
-          <div class="endpoint-item">
-            <span class="badge-get">GET</span><code>/api/v1/message/{id}</code>
-            <p>Mengambil seluruh isi pesan: header, isi (HTML dan teks biasa), dan metadata lampiran.</p>
-          </div>
-          <table class="docs-table">
-            <thead><tr><th>Nama</th><th>Tipe</th><th>Wajib</th><th>Deskripsi</th></tr></thead>
-            <tbody>
-              <tr><td><code>id</code></td><td>string</td><td>✓</td><td>ID pesan (parameter jalur), dari field <code>id</code> di daftar pesan</td></tr>
-              <tr><td><code>mailbox</code></td><td>string</td><td>✓</td><td>Alamat email lengkap</td></tr>
-            </tbody>
-          </table>
-          <div class="code-tabs">
-            <div class="detail-tabs">
-              <button type="button" class="tab-pill active" data-tab="curl">cURL</button>
-              <button type="button" class="tab-pill" data-tab="js">JavaScript</button>
-              <button type="button" class="tab-pill" data-tab="py">Python</button>
-            </div>
-            <pre class="docs-code" data-panel="curl">curl "{{BASE}}/api/v1/message/{message_id}?mailbox=test@xs-pedia.cyou"</pre>
-            <pre class="docs-code hidden" data-panel="js">const id = "abc123"; // dari messages[].id
-const res = await fetch(
-  `{{BASE}}/api/v1/message/${id}?mailbox=` + encodeURIComponent("test@xs-pedia.cyou")
-);
-const msg = await res.json();
-console.log(msg.id, msg.subject, msg.body.text);</pre>
-            <pre class="docs-code hidden" data-panel="py">import requests
-
-msg_id = "abc123"  # dari messages[].id
-r = requests.get(f"{{BASE}}/api/v1/message/{msg_id}",
-                 params={"mailbox": "test@xs-pedia.cyou"})
-msg = r.json()
-print(msg["id"], msg["subject"], msg["body"]["text"])</pre>
-          </div>
-          <h4 class="docs-sub">Respons</h4>
-          <pre class="docs-code">{
-  "id": "abc123",
-  "mailbox": "test@xs-pedia.cyou",
-  "from": "sender@example.com",
-  "to": ["test@xs-pedia.cyou"],
-  "subject": "Selamat datang!",
-  "date": "2024-01-15T10:30:00+00:00",
-  "size": 1234,
-  "headers": { ... },
-  "body": {
-    "text": "Isi teks biasa",
-    "html": "<html>Konten HTML</html>"
-  },
-  "attachments": [
-    {
-      "id": "0",
-      "filename": "dokumen.pdf",
-      "content_type": "application/pdf",
-      "size": 5678,
-      "download_url": "/api/v1/attachment/abc123/0?mailbox=test@xs-pedia.cyou"
-    }
-  ]
-}</pre>
-        </div>
-
-        <div class="docs-section">
-          <h3>4. Unduh Lampiran</h3>
-          <div class="endpoint-item">
-            <span class="badge-get">GET</span><code>/api/v1/attachment/{id}/{index}</code>
-            <p>Lakukan GET ke <code>download_url</code> yang dikembalikan bersama lampiran, dengan base URL <strong>{{BASE}}</strong>. Simpan respons sebagai data biner. Setiap unduhan dihitung terhadap batas permintaan.</p>
-          </div>
-          <pre class="docs-code">curl -o dokumen.pdf "{{BASE}}/api/v1/attachment/abc123/0?mailbox=test@xs-pedia.cyou"</pre>
-        </div>
-
-        <div class="docs-section">
-          <h3>5. Hapus Pesan</h3>
-          <div class="endpoint-item">
-            <span class="badge-delete">DELETE</span><code>/api/v1/message/{id}</code>
-            <p>Menghapus pesan secara permanen. Mengembalikan kode <strong>204 Tidak Ada Konten</strong> jika berhasil. Parameter sama seperti Detail Pesan (<code>id</code> + <code>mailbox</code>).</p>
-          </div>
-          <div class="code-tabs">
-            <div class="detail-tabs">
-              <button type="button" class="tab-pill active" data-tab="curl">cURL</button>
-              <button type="button" class="tab-pill" data-tab="js">JavaScript</button>
-              <button type="button" class="tab-pill" data-tab="py">Python</button>
-            </div>
-            <pre class="docs-code" data-panel="curl">curl -X DELETE "{{BASE}}/api/v1/message/{message_id}?mailbox=test@xs-pedia.cyou"</pre>
-            <pre class="docs-code hidden" data-panel="js">await fetch(
-  `{{BASE}}/api/v1/message/${id}?mailbox=` + encodeURIComponent("test@xs-pedia.cyou"),
-  { method: "DELETE" }
-); // status 204 = berhasil</pre>
-            <pre class="docs-code hidden" data-panel="py">r = requests.delete(f"{{BASE}}/api/v1/message/{msg_id}",
-                    params={"mailbox": "test@xs-pedia.cyou"})
-print(r.status_code)  # 204 = berhasil</pre>
-          </div>
-        </div>
-
-        <div class="docs-section">
-          <h3>6. Pesan di Kotak Masuk Aktif (beserta ID)</h3>
-          <p class="docs-note">Alamat aktif: <code id="docsLiveEmail">-</code>. Ketuk ID untuk menyalin. Daftar ini diambil dari kotak masuk yang sedang terbuka, tanpa request tambahan.</p>
-          <div id="docsLiveList" class="docs-endpoint-list"></div>
-        </div>
-
-        <div class="docs-section">
-          <h3>7. Domain Kustom (DNS)</h3>
+          <h3>4. Catatan DNS &amp; Pengiriman</h3>
           <p class="docs-note">
-            Pastikan DNS domain <code>xs-pedia.cyou</code>, <code>xs-pedia.cv</code>, dan <code>xs-pedia.web.id</code> memiliki record MX ke CatchMail agar email masuk ke kotak masuk:
+            Pastikan DNS domain <code>xs-pedia.cyou</code> memiliki record <code>MX</code> mengarah ke <code>smtp.catchmail.io</code> (Priority <code>10</code>) agar email dari luar masuk ke kotak masuk.
           </p>
-          <pre class="docs-code">Tipe     : MX
-Host     : @ (atau subdomain)
-Nilai    : smtp.catchmail.io
-Prioritas: 10
-TTL      : 3600</pre>
-          <p class="docs-note">Perubahan DNS bisa memakan waktu hingga 24-48 jam, biasanya hanya hitungan menit. Alamat apa pun di domain tersebut bisa dipakai (support@, test@, user123@, dst). Alamat dengan tag <code>+</code> berbagi kotak surat dasar; kodekan tanda plus sebagai <code>%2B</code> di parameter kueri. Siapa pun yang tahu alamatnya bisa membaca dan menghapus pesan, jadi gunakan data sintetis.</p>
-        </div>
-
-        <div class="docs-section">
-          <h3>8. Penanganan Kesalahan</h3>
-          <p class="docs-note">Error memakai format yang sama dengan CatchMail. Pada HTTP 429, tunggu sebanyak detik di header <code>Retry-After</code>.</p>
-          <pre class="docs-code">{
-  "detail": "Batas laju terlampaui: 1 permintaan per 20 detik"
-}</pre>
-          <table class="docs-table">
-            <thead><tr><th>Kode</th><th>Deskripsi</th></tr></thead>
-            <tbody>
-              <tr><td><code>200</code></td><td>Sukses</td></tr>
-              <tr><td><code>204</code></td><td>Berhasil (tanpa konten), untuk operasi DELETE</td></tr>
-              <tr><td><code>400</code></td><td>Permintaan buruk, parameter tidak valid</td></tr>
-              <tr><td><code>404</code></td><td>Pesan atau lampiran tidak ditemukan. Kotak masuk kosong mengembalikan 200</td></tr>
-              <tr><td><code>429</code></td><td>Batas laju terlampaui, perlambat permintaan</td></tr>
-              <tr><td><code>500</code> / <code>502</code></td><td>Kesalahan server atau CatchMail tidak terjangkau, coba lagi nanti</td></tr>
-            </tbody>
-          </table>
         </div>
       </section>
     </div>
   </div>
 
-  <div id="confirmModal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
-    <div class="modal-card">
-      <div class="modal-burst" aria-hidden="true">WHAM!</div>
-      <h3 id="confirmTitle" class="modal-title">HAPUS PESAN?</h3>
-      <p class="modal-text">Pesan ini bakal lenyap selamanya dan nggak bisa dibalikin lagi!</p>
-      <div class="modal-actions">
-        <button type="button" id="confirmCancelBtn" class="comic-btn btn-yellow">BATAL</button>
-        <button type="button" id="confirmOkBtn" class="comic-btn btn-red">YA, HAPUS!</button>
-      </div>
-    </div>
-  </div>
-
-  <script src="app.js?v=7"></script>
+  <script src="app.js"></script>
 </body>
 </html>

@@ -1,9 +1,22 @@
-const BASE_URL = window.location.origin;
-const PROXY_API = "/api/catchmail"; // relatif: selalu ke domain yang sama (tanpa CORS)
+const BASE_URL = "https://generator.xs-pedia.cyou";
+const PROXY_API = `${BASE_URL}/api/catchmail`;
 const DIRECT_API = "https://api.catchmail.io/api/v1";
-const DOMAINS = ["xs-pedia.cyou", "xs-pedia.cv", "xs-pedia.web.id"];
-const DEFAULT_DOMAIN = DOMAINS[0];
+const CUSTOM_DOMAIN = "xs-pedia.cyou";
 const STORAGE_ADDR = "pow_catchmail_addr";
+
+const FIRST_NAMES = [
+  "aruna", "bagas", "citra", "dimas", "eka", "fajar", "gita", "hendra",
+  "indah", "joko", "kirana", "lukman", "maya", "naufal", "oka", "putri",
+  "rizky", "salsa", "taufik", "ulia", "vina", "wira", "yuni", "zaki",
+  "adrian", "bima", "chandra", "deni", "elena", "felix", "galih", "hana"
+];
+
+const GOOD_WORDS = [
+  "senja", "angkasa", "samudra", "pelita", "cakrawala", "bayu", "kencana",
+  "mutiara", "lentera", "aroma", "cendana", "nirwana", "surya", "bintang",
+  "rembulan", "merpati", "anggrek", "samudera", "harmoni", "karsa", "citra",
+  "mega", "fajar", "nusa", "ruang", "padi", "kopi", "teh", "langit", "awan"
+];
 
 const navMailBtn = document.getElementById("navMailBtn");
 const navDocsBtn = document.getElementById("navDocsBtn");
@@ -36,10 +49,6 @@ const detailDate = document.getElementById("detailDate");
 const detailTo = document.getElementById("detailTo");
 const detailBodyWrap = document.getElementById("detailBodyWrap");
 const detailAttachments = document.getElementById("detailAttachments");
-const detailId = document.getElementById("detailId");
-const refreshWarn = document.getElementById("refreshWarn");
-const docsLiveList = document.getElementById("docsLiveList");
-const docsLiveEmail = document.getElementById("docsLiveEmail");
 
 let currentEmail = "";
 let messages = [];
@@ -69,30 +78,24 @@ function setNotice(msg, kind = "") {
 }
 
 function setOnlineStatus(ok, text) {
-  online = ok;
   statusDot.className = "status-dot" + (ok ? "" : " err");
   statusText.textContent = text;
 }
 
-// Username benar-benar acak: huruf kecil + angka, panjang 8-12 karakter, diawali huruf
+function pick(arr) {
+  return arr[Math.floor(Math.random() * arr.length)];
+}
+
 function randomUsername() {
-  const letters = "abcdefghijklmnopqrstuvwxyz";
-  const chars = letters + "0123456789";
-  const len = 8 + (randInt(5)); // 8..12
-  let out = letters[randInt(letters.length)];
-  for (let i = 1; i < len; i++) out += chars[randInt(chars.length)];
-  return out;
-}
-
-function randInt(max) {
-  const buf = new Uint32Array(1);
-  crypto.getRandomValues(buf);
-  return buf[0] % max;
-}
-
-function currentDomain() {
-  const v = domainSelect.value;
-  return DOMAINS.includes(v) ? v : DEFAULT_DOMAIN;
+  const num = Math.floor(10 + Math.random() * 890);
+  const style = Math.floor(Math.random() * 3);
+  if (style === 0) {
+    return `${pick(FIRST_NAMES)}.${pick(GOOD_WORDS)}${num}`;
+  }
+  if (style === 1) {
+    return `${pick(GOOD_WORDS)}_${pick(FIRST_NAMES)}${Math.floor(1 + Math.random() * 99)}`;
+  }
+  return `${pick(FIRST_NAMES)}${pick(GOOD_WORDS)}${num}`;
 }
 
 function parseAddressFromPath() {
@@ -102,14 +105,13 @@ function parseAddressFromPath() {
     const clean = rawPath.trim().toLowerCase();
     const parts = clean.split("@");
     const user = (parts[0] || "").replace(/[^a-z0-9._+-]/g, "");
-    const dom = DOMAINS.includes(parts[1]) ? parts[1] : currentDomain();
     if (user) {
-      return `${user}@${dom}`;
+      return `${user}@${CUSTOM_DOMAIN}`;
     }
   } else {
     const user = rawPath.trim().toLowerCase().replace(/[^a-z0-9._+-]/g, "");
     if (user && !user.includes(".")) {
-      return `${user}@${currentDomain()}`;
+      return `${user}@${CUSTOM_DOMAIN}`;
     }
   }
   return "";
@@ -118,12 +120,10 @@ function parseAddressFromPath() {
 function applyEmail(email, updateUrl = false) {
   const clean = email.trim().toLowerCase();
   const user = (clean.split("@")[0] || "").replace(/[^a-z0-9._+-]/g, "") || randomUsername();
-  const wanted = clean.split("@")[1];
-  const domain = DOMAINS.includes(wanted) ? wanted : currentDomain();
-  currentEmail = `${user}@${domain}`;
+  currentEmail = `${user}@${CUSTOM_DOMAIN}`;
 
   usernameInput.value = user;
-  domainSelect.value = domain;
+  domainSelect.value = CUSTOM_DOMAIN;
   activeEmailText.textContent = currentEmail;
   localStorage.setItem(STORAGE_ADDR, currentEmail);
 
@@ -135,357 +135,72 @@ function applyEmail(email, updateUrl = false) {
   }
 
   closeDetail();
-  messages = readList(currentEmail);
-  inboxMeta.textContent = `${messages.length} pesan`;
-  renderList();
   loadMailbox();
 }
 
-// CatchMail: batas laju 1 permintaan / 20 detik (HTTP 429 + header Retry-After).
-const POLL_MS = 20000;      // jeda cek otomatis: 20 detik (sesuai batas laju CatchMail)
-const SPACING_MS = 20200;   // jarak aman antar request untuk prefetch di latar belakang
-let rateLimitUntil = 0;     // kapan boleh request lagi (setelah kena 429)
-let cooldownTotal = 0;
-let lastReqAt = 0;
-let nextPollAt = Date.now() + POLL_MS;
-let detailLoading = false;
-let online = true;
-let userBusy = 0;           // >0 = ada aksi user; prefetch latar belakang mengalah
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-// ---- Penyimpanan lokal: pesan yang sudah pernah dimuat tampil instan
-const LS_LIST = "xsmail_list_v1";
-const LS_DETAIL = "xsmail_detail_v1";
-function lsGet(k, def) {
-  try { return JSON.parse(localStorage.getItem(k)) || def; } catch { return def; }
-}
-function lsSet(k, v) {
-  try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; }
-}
-const detailCache = new Map(Object.entries(lsGet(LS_DETAIL, {})));
-const detailKey = (id) => `${currentEmail}|${id}`;
-
-function slimDetail(d) {
-  return {
-    id: d.id, mailbox: d.mailbox, from: d.from, to: d.to, subject: d.subject,
-    date: d.date, size: d.size, body: d.body, attachments: d.attachments
-  };
-}
-function saveDetail(key, d) {
-  detailCache.delete(key);
-  detailCache.set(key, slimDetail(d));
-  while (detailCache.size > 40) detailCache.delete(detailCache.keys().next().value);
-  if (!lsSet(LS_DETAIL, Object.fromEntries(detailCache))) {
-    while (detailCache.size > 10) detailCache.delete(detailCache.keys().next().value);
-    lsSet(LS_DETAIL, Object.fromEntries(detailCache));
-  }
-}
-function dropDetail(key) {
-  detailCache.delete(key);
-  lsSet(LS_DETAIL, Object.fromEntries(detailCache));
-}
-function saveList(email, list) {
-  const all = lsGet(LS_LIST, {});
-  delete all[email];
-  all[email] = { messages: list.slice(0, 50), ts: Date.now() };
-  const keys = Object.keys(all);
-  while (keys.length > 8) delete all[keys.shift()];
-  lsSet(LS_LIST, all);
-}
-function readList(email) {
-  const e = lsGet(LS_LIST, {})[email];
-  return Array.isArray(e?.messages) ? e.messages : [];
-}
-
-function apiErrorMessage(data, status) {
-  if (data && typeof data === "object") {
-    if (typeof data.detail === "string") return data.detail; // format CatchMail: {"detail": "..."}
-    if (data.error?.message) return data.error.message;
-  }
-  return `HTTP ${status}`;
-}
-
-function cooldownLeftMs() {
-  return Math.max(0, rateLimitUntil - Date.now());
-}
-
-function updateRefreshLabel() {
-  const cd = Math.ceil(cooldownLeftMs() / 1000);
-  refreshBtn.textContent = mailboxLoading ? "MEMERIKSA..." : cd > 0 ? `REFRESH (${cd})` : "REFRESH";
-}
-
-// Tampilan status batas laju: hanya muncul kalau ada yang sedang menunggu isi pesan
-function renderCountdown() {
-  const left = cooldownLeftMs();
-  const secs = Math.ceil(left / 1000);
-  const userWaiting = detailLoading || userBusy > 0;
-  if (left > 0 && userWaiting) {
-    setNotice(`⏳ Menunggu giliran API CatchMail, ${secs} detik...`, "");
-  } else if (noticeText.textContent.startsWith("⏳")) {
-    setNotice("", "");
-  }
-  if (detailLoading && !selectedDetail) {
-    const wait = Math.max(left, lastReqAt + SPACING_MS - Date.now());
-    const txt = wait > 0 ? `Isi pesan tampil otomatis dalam ${Math.ceil(wait / 1000)} detik...` : "Mengambil isi pesan...";
-    let pre = detailBodyWrap.querySelector(".msg-text-pre[data-loading]");
-    if (!pre) {
-      detailBodyWrap.innerHTML = `<pre class="msg-text-pre" data-loading="1"></pre>`;
-      pre = detailBodyWrap.querySelector("pre");
-    }
-    pre.textContent = txt;
-  }
-  updateRefreshLabel();
-}
-
-async function waitCooldown() {
-  const start = cooldownLeftMs();
-  if (start <= 0) return;
-  cooldownTotal = start;
-  while (cooldownLeftMs() > 0) {
-    renderCountdown();
-    await sleep(250);
-  }
-  renderCountdown();
-}
-
-// Semua request dijalankan satu per satu agar tidak saling tabrakan batas laju
-let apiChain = Promise.resolve();
-function callCatchmail(pathAndQuery, method = "GET", proxyExtra = "") {
-  const run = () => callCatchmailRaw(pathAndQuery, method, 0, proxyExtra);
-  const result = apiChain.then(run, run);
-  apiChain = result.catch(() => {});
-  return result;
-}
-
-// Jalur langsung dianggap diblokir hanya 3 menit (bukan seterusnya), lalu dicoba lagi
-const directBlocked = () => {
-  const t = parseInt(sessionStorage.getItem("xsmail_direct_blocked") || "0", 10);
-  return t > 0 && Date.now() - t < 180000;
-};
-
-async function callCatchmailRaw(pathAndQuery, method, attempt, proxyExtra = "") {
-  if (cooldownLeftMs() > 25000) {
-    throw new Error(`Batas laju API, coba lagi ${Math.ceil(cooldownLeftMs() / 1000)} detik lagi`);
-  }
-  await waitCooldown();
-
-  // Langsung ke CatchMail dari browser (jatah batas laju per pengguna).
-  // Kalau diblokir CORS, otomatis pindah ke proxy Vercel dan diingat selama sesi.
-  const endpoints = directBlocked()
-    ? [`${PROXY_API}${pathAndQuery}${proxyExtra}`]
-    : [`${DIRECT_API}${pathAndQuery}`, `${PROXY_API}${pathAndQuery}${proxyExtra}`];
+async function callCatchmail(pathAndQuery, method = "GET") {
+  const endpoints = [`${PROXY_API}${pathAndQuery}`, `${DIRECT_API}${pathAndQuery}`];
   let lastErr = null;
 
-  try {
-    for (const url of endpoints) {
-      try {
-        lastReqAt = Date.now();
-        const isDirect = url.startsWith(DIRECT_API);
-        const ac = new AbortController();
-        const to = setTimeout(() => ac.abort(), isDirect ? 6000 : 25000);
-        let res;
-        try {
-          res = await fetch(url, { method, headers: { Accept: "application/json" }, cache: "no-store", signal: ac.signal });
-        } finally {
-          clearTimeout(to);
-        }
+  for (const url of endpoints) {
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: { Accept: "application/json" }
+      });
+      const ct = res.headers.get("content-type") || "";
+      const data = ct.includes("application/json")
+        ? await res.json().catch(() => ({}))
+        : await res.text().catch(() => "");
 
-        if (res.status === 429) {
-          const retryAfter = parseInt(res.headers.get("retry-after") || "", 10);
-          const secs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 20;
-          rateLimitUntil = Date.now() + secs * 1000;
-          if (attempt < 2) return await callCatchmailRaw(pathAndQuery, method, attempt + 1, proxyExtra);
-          throw new Error(`Batas laju terlampaui, tunggu ${secs} detik`);
-        }
-
-        if (res.status === 204 || (method === "DELETE" && res.ok)) return {};
-
-        const ct = res.headers.get("content-type") || "";
-        const data = ct.includes("application/json")
-          ? await res.json().catch(() => ({}))
-          : await res.text().catch(() => "");
-
-        if (!res.ok) {
-          const e = new Error(apiErrorMessage(data, res.status));
-          e.fromApi = true; // jawaban resmi dari server: jangan coba endpoint lain
-          throw e;
-        }
-        if (typeof data !== "object" || data === null) {
-          throw new Error("Respons tidak valid");
-        }
-        return data;
-      } catch (err) {
-        lastErr = err;
-        if (!err.fromApi && !/Batas laju/.test(err.message) && url.startsWith(DIRECT_API)) {
-          sessionStorage.setItem("xsmail_direct_blocked", String(Date.now())); // kemungkinan CORS
-        }
-        if (err.fromApi || /Batas laju/.test(err.message)) break;
+      if (!res.ok) {
+        const apiErr = typeof data === "object" && data !== null ? data.error : null;
+        throw new Error(apiErr?.message || `HTTP ${res.status}`);
       }
+      if (res.status === 204 || method === "DELETE") {
+        return {};
+      }
+      if (typeof data !== "object" || data === null) {
+        throw new Error("Respons tidak valid");
+      }
+      return data;
+    } catch (err) {
+      lastErr = err;
     }
-    throw lastErr || new Error("Gagal terhubung ke API");
-  } finally {
-    // setiap request mengundur jadwal cek otomatis berikutnya
-    nextPollAt = Date.now() + POLL_MS;
   }
+  throw lastErr || new Error("Gagal terhubung ke API");
 }
 
-// ---- Jalur cepat: ambil isi pesan lewat jalur kedua (proxy) yang batas lajunya terpisah
-// dari jalur utama (langsung ke CatchMail). Jadi isi pesan bisa diambil SEKETIKA tanpa
-// menunggu jeda 20 detik dari pengecekan daftar pesan.
-let proxyUntil = 0;
-async function fetchDetailFast(email, id) {
-  if (directBlocked() || Date.now() < proxyUntil) return null; // jalur kedua sibuk / tidak terpisah
-  const key = `${email}|${id}`;
-  if (detailCache.has(key)) return detailCache.get(key);
-  proxyUntil = Date.now() + SPACING_MS; // reservasi jatah jalur proxy
-  try {
-    const res = await fetch(`${PROXY_API}/message/${encodeURIComponent(id)}?mailbox=${encodeURIComponent(email)}`, {
-      headers: { Accept: "application/json" },
-      cache: "no-store"
-    });
-    if (res.status === 429) {
-      const ra = parseInt(res.headers.get("retry-after") || "", 10);
-      proxyUntil = Date.now() + (Number.isFinite(ra) && ra > 0 ? ra : 20) * 1000;
-      return null;
-    }
-    if (!res.ok) { proxyUntil = 0; return null; }
-    const d = await res.json();
-    if (!d || typeof d !== "object") return null;
-    saveDetail(key, d);
-    return d;
-  } catch {
-    proxyUntil = 0;
-    return null;
-  }
-}
-
-// ---- Prefetch isi pesan terbaru di latar belakang, supaya saat diklik langsung tampil
-let prefetchRunning = false;
-async function prefetchDetails() {
-  if (prefetchRunning || !currentEmail) return;
-  prefetchRunning = true;
-  const email = currentEmail;
-  try {
-    const targets = messages.slice(0, 2).map((m) => m.id).filter((id) => !detailCache.has(`${email}|${id}`));
-    for (const id of targets) {
-      if (email !== currentEmail) return;
-      const fast = await fetchDetailFast(email, id);
-      if (fast) {
-        if (selectedId === id && detailLoading && email === currentEmail) {
-          detailLoading = false;
-          selectedDetail = fast;
-          bodyMode = fast?.body?.html ? "html" : "text";
-          renderDetail();
-        }
-        continue;
-      }
-      while (Date.now() < lastReqAt + SPACING_MS || cooldownLeftMs() > 0) {
-        if (userBusy > 0 || email !== currentEmail) return;
-        await sleep(500);
-      }
-      if (userBusy > 0 || email !== currentEmail) return;
-      if (detailCache.has(`${email}|${id}`)) continue;
-      try {
-        const d = await callCatchmail(`/message/${encodeURIComponent(id)}?mailbox=${encodeURIComponent(email)}`, "GET");
-        saveDetail(`${email}|${id}`, d);
-        if (selectedId === id && detailLoading && email === currentEmail) {
-          detailLoading = false;
-          selectedDetail = d;
-          bodyMode = d?.body?.html ? "html" : "text";
-          renderDetail();
-        }
-      } catch {
-        return;
-      }
-    }
-  } finally {
-    prefetchRunning = false;
-  }
-}
-
-let mailboxLoading = false;
-let pendingRefresh = null;
-async function loadMailbox(autoOpenLatest = false, manual = false) {
+async function loadMailbox(autoOpenLatest = false) {
   if (!currentEmail) return;
-  if (mailboxLoading) {
-    // refresh manual saat sedang memeriksa: antre, jangan diabaikan
-    if (manual || autoOpenLatest) pendingRefresh = { autoOpenLatest };
-    return;
-  }
-  mailboxLoading = true;
-  const isUser = manual || autoOpenLatest;
-  if (isUser) userBusy++;
-  updateRefreshLabel();
-  const email = currentEmail;
+  refreshBtn.disabled = true;
+  latestMsgBtn.disabled = true;
   try {
-    const q = `/mailbox?address=${encodeURIComponent(email)}&page=1&page_size=50`;
-    // lewat proxy: minta sekalian isi pesan terbaru yang belum tersimpan (1 panggilan, tanpa menunggu lagi)
-    const cachedIds = [...detailCache.keys()]
-      .filter((k) => k.startsWith(`${email}|`))
-      .map((k) => k.slice(email.length + 1))
-      .slice(-30);
-    const extra = `&with_latest=1&cached=${encodeURIComponent(cachedIds.join(","))}`;
-    const data = await callCatchmail(q, "GET", extra);
-    if (email !== currentEmail) return;
-    if (data && data.latest && data.latest.id) {
-      saveDetail(`${email}|${data.latest.id}`, data.latest);
-      delete data.latest;
-    }
-
-    const fresh = Array.isArray(data.messages) ? data.messages : [];
-    const knownIds = new Set(messages.map((m) => m.id));
-    const newCount = fresh.filter((m) => !knownIds.has(m.id)).length;
-
-    // Pesan baru: ambil isi pesan terbarunya DULU (jalur cepat, maks 7 detik) baru ditampilkan,
-    // supaya saat diklik langsung terbuka tanpa loading.
-    if (fresh.length && !detailCache.has(`${email}|${fresh[0].id}`)) {
-      await Promise.race([fetchDetailFast(email, fresh[0].id), sleep(7000)]);
-      if (email !== currentEmail) return;
-    }
-
-    const changed = fresh.map((m) => m.id).join("|") !== messages.map((m) => m.id).join("|");
-    messages = fresh;
-    saveList(email, fresh);
-
+    const q = `/mailbox?address=${encodeURIComponent(currentEmail)}&page=1&page_size=50`;
+    const data = await callCatchmail(q, "GET");
+    messages = Array.isArray(data.messages) ? data.messages : [];
     const total = data.total ?? messages.length;
     inboxMeta.textContent = `${total} pesan • ${new Date().toLocaleTimeString("id-ID")}`;
-    setOnlineStatus(true, "Online");
-    if (!noticeText.textContent.startsWith("⏳")) setNotice("", "");
-    if (changed) renderList();
-    if (newCount > 0 && knownIds.size > 0) {
-      setNotice(`📩 ${newCount} pesan baru masuk!`, "ok");
-      // langsung tampilkan pesan terbaru kalau tidak sedang membuka pesan lain
-      if (!selectedId && !autoOpenLatest && messages.length) openDetail(messages[0].id);
-    }
+    setOnlineStatus(true, "Online • cek otomatis tiap 6 detik");
+    setNotice("", "");
+    renderList();
 
     if (autoOpenLatest && messages.length > 0) {
       await openDetail(messages[0].id);
+      setNotice("Menampilkan pesan terbaru.", "ok");
     } else if (autoOpenLatest && messages.length === 0) {
       setNotice("Belum ada pesan masuk di kotak masuk ini.", "err");
     }
-    prefetchDetails();
   } catch (err) {
-    if (/Batas laju/.test(err.message)) {
-      setOnlineStatus(true, "Online");
-      setNotice(err.message, "");
-    } else {
-      setOnlineStatus(false, "Offline / gagal cek");
-      setNotice(`Gagal memuat: ${err.message}`, "err");
-    }
+    setOnlineStatus(false, "Offline / gagal cek");
+    setNotice(`Gagal memuat: ${err.message}`, "err");
   } finally {
-    mailboxLoading = false;
-    if (isUser) userBusy--;
-    updateRefreshLabel();
-    if (pendingRefresh) {
-      const p = pendingRefresh;
-      pendingRefresh = null;
-      loadMailbox(p.autoOpenLatest, true);
-    }
+    refreshBtn.disabled = false;
+    latestMsgBtn.disabled = false;
   }
 }
 
 function renderList() {
-  renderDocsLive();
   if (!messages.length) {
     messageListEl.innerHTML = `
       <div class="waiting-state">
@@ -493,7 +208,6 @@ function renderList() {
         <div class="waiting-bubble">Menunggu pesan masuk..</div>
       </div>
     `;
-    detailPanel.classList.add("hidden");
     return;
   }
 
@@ -510,142 +224,41 @@ function renderList() {
             <span class="msg-row-time">${escapeHtml(timeStr)}</span>
           </div>
           <div class="msg-row-subject">${escapeHtml(m.subject || "(Tanpa Subjek)")}</div>
-          <div class="msg-row-id">ID: <code data-copy-id="${escapeAttr(m.id)}" title="Ketuk untuk menyalin ID">${escapeHtml(m.id)}</code></div>
         </div>
       `;
     })
     .join("");
 
-  messageListEl.querySelectorAll("[data-copy-id]").forEach((el) => {
-    el.addEventListener("click", (e) => {
-      e.stopPropagation(); // jangan buka/tutup pesan saat menyalin ID
-      copyText(el.getAttribute("data-copy-id"), "ID pesan");
-    });
-  });
-
   messageListEl.querySelectorAll(".msg-row").forEach((row) => {
     row.addEventListener("click", () => {
       const id = row.getAttribute("data-id");
-      if (!id) return;
-      if (id === selectedId) closeDetail(); // klik lagi = tutup dropdown
-      else openDetail(id);
+      if (id) openDetail(id);
     });
   });
-
-  // Dropdown isi pesan muncul tepat di bawah pesan yang diklik
-  const row = selectedId
-    ? [...messageListEl.querySelectorAll(".msg-row")].find((r) => r.getAttribute("data-id") === selectedId)
-    : null;
-  if (row) {
-    row.after(detailPanel);
-    detailPanel.classList.remove("hidden");
-  } else {
-    if (selectedId) { selectedId = null; selectedDetail = null; detailLoading = false; }
-    detailPanel.classList.add("hidden");
-  }
 }
 
 async function openDetail(id) {
   if (!id || !currentEmail) return;
   selectedId = id;
-  selectedDetail = null;
+  renderList();
+  detailPanel.classList.remove("hidden");
+  detailSubject.textContent = "Memuat pesan...";
+  detailFrom.textContent = "-";
+  detailDate.textContent = "-";
   detailTo.textContent = `kepada: ${currentEmail}`;
-  setDetailId(id);
+  detailBodyWrap.innerHTML = `<pre class="msg-text-pre">Memuat konten...</pre>`;
   detailAttachments.classList.add("hidden");
 
-  const row = messages.find((m) => m.id === id);
-  detailSubject.textContent = row?.subject || "Memuat pesan...";
-  detailFrom.textContent = row?.from || "-";
-  detailDate.textContent = row?.date ? new Date(row.date).toLocaleString("id-ID") : "-";
-
-  const key = detailKey(id);
-  const cached = detailCache.get(key);
-  if (cached) {
-    // sudah pernah dimuat: langsung tampil, tanpa loading
-    detailLoading = false;
-    selectedDetail = cached;
-    bodyMode = cached?.body?.html ? "html" : "text";
-    renderList();
-    renderDetail();
-    scrollToSelected();
-    return;
-  }
-
-  detailLoading = true;
-  detailBodyWrap.innerHTML = `<pre class="msg-text-pre">Memuat konten...</pre>`;
-  renderList();
-  renderCountdown();
-  scrollToSelected();
-
-  userBusy++;
   try {
     const q = `/message/${encodeURIComponent(id)}?mailbox=${encodeURIComponent(currentEmail)}`;
-    const d = (await fetchDetailFast(currentEmail, id)) || (await callCatchmail(q, "GET"));
-    saveDetail(key, d);
-    if (selectedId !== id) return; // user sudah pindah ke pesan lain
-    detailLoading = false;
+    const d = await callCatchmail(q, "GET");
     selectedDetail = d;
     bodyMode = d?.body?.html ? "html" : "text";
     renderDetail();
   } catch (err) {
-    if (selectedId !== id) return;
-    detailLoading = false;
     detailSubject.textContent = "Gagal membuka pesan";
     detailBodyWrap.innerHTML = `<pre class="msg-text-pre">${escapeHtml(err.message)}</pre>`;
-  } finally {
-    userBusy--;
-    if (selectedId === id && selectedDetail) detailLoading = false;
   }
-}
-
-function setDetailId(id) {
-  if (!detailId) return;
-  detailId.innerHTML = id
-    ? `ID: <code data-copy-id="${escapeAttr(id)}" title="Ketuk untuk menyalin ID">${escapeHtml(id)}</code>`
-    : "";
-  const c = detailId.querySelector("[data-copy-id]");
-  if (c) c.addEventListener("click", () => copyText(id, "ID pesan"));
-}
-
-async function copyText(text, label = "Teks") {
-  try {
-    await navigator.clipboard.writeText(text);
-    setNotice(`${label} tersalin: ${text}`, "ok");
-  } catch {
-    setNotice(`Gagal menyalin otomatis. ${label}: ${text}`, "err");
-  }
-}
-
-// Daftar pesan + ID di halaman dokumentasi (memakai data yang sudah dimuat, tanpa request tambahan)
-function renderDocsLive() {
-  if (!docsLiveList) return;
-  if (docsLiveEmail) docsLiveEmail.textContent = currentEmail || "-";
-  if (!messages.length) {
-    docsLiveList.innerHTML = `<p class="docs-note">Belum ada pesan di kotak masuk aktif.</p>`;
-    return;
-  }
-  docsLiveList.innerHTML = messages
-    .map((m) => {
-      const curl = `curl "${BASE_URL}/api/v1/message/${m.id}?mailbox=${encodeURIComponent(currentEmail)}"`;
-      return `
-        <div class="endpoint-item">
-          <div><strong>${escapeHtml(m.subject || "(Tanpa Subjek)")}</strong></div>
-          <div class="docs-live-meta">dari ${escapeHtml(m.from || "-")} • ${escapeHtml(m.date ? new Date(m.date).toLocaleString("id-ID") : "-")}</div>
-          <div class="msg-row-id">ID: <code data-copy-id="${escapeAttr(m.id)}" title="Ketuk untuk menyalin ID">${escapeHtml(m.id)}</code></div>
-          <pre class="docs-code docs-live-code">${escapeHtml(curl)}</pre>
-        </div>`;
-    })
-    .join("");
-  docsLiveList.querySelectorAll("[data-copy-id]").forEach((el) => {
-    el.addEventListener("click", () => copyText(el.getAttribute("data-copy-id"), "ID pesan"));
-  });
-}
-
-function scrollToSelected() {
-  requestAnimationFrame(() => {
-    const row = messageListEl.querySelector(".msg-row.selected");
-    if (row) row.scrollIntoView({ behavior: "smooth", block: "start" });
-  });
 }
 
 function renderDetail() {
@@ -660,7 +273,6 @@ function renderDetail() {
   detailFrom.textContent = d.from || "-";
   detailDate.textContent = d.date ? new Date(d.date).toLocaleString("id-ID") : "-";
   detailTo.textContent = `kepada: ${toStr}`;
-  setDetailId(d.id || selectedId);
 
   tabHtmlBtn.classList.toggle("hidden", !htmlContent);
   tabHtmlBtn.classList.toggle("active", bodyMode === "html" && Boolean(htmlContent));
@@ -683,7 +295,7 @@ function renderDetail() {
             const url = a.download_url
               ? a.download_url.startsWith("http")
                 ? a.download_url
-                : `${DIRECT_API.replace(/\/api\/v1$/, "")}${a.download_url}`
+                : `${PROXY_API}${a.download_url.replace(/^\/api\/v1/, "")}`
               : "";
             const label = `${escapeHtml(a.filename || "lampiran")} (${a.size ?? 0} B)`;
             return url
@@ -699,7 +311,6 @@ function renderDetail() {
 }
 
 function closeDetail() {
-  detailLoading = false;
   selectedId = null;
   selectedDetail = null;
   detailPanel.classList.add("hidden");
@@ -708,22 +319,16 @@ function closeDetail() {
 
 async function deleteMessage() {
   if (!selectedId || !currentEmail) return;
-  const id = selectedId;
   deleteBtn.disabled = true;
-  userBusy++;
   try {
-    const q = `/message/${encodeURIComponent(id)}?mailbox=${encodeURIComponent(currentEmail)}`;
+    const q = `/message/${encodeURIComponent(selectedId)}?mailbox=${encodeURIComponent(currentEmail)}`;
     await callCatchmail(q, "DELETE");
-    dropDetail(detailKey(id));
-    messages = messages.filter((m) => m.id !== id);
-    saveList(currentEmail, messages);
-    inboxMeta.textContent = `${messages.length} pesan • ${new Date().toLocaleTimeString("id-ID")}`;
     closeDetail();
     setNotice("Pesan dihapus.", "ok");
+    await loadMailbox(false);
   } catch (err) {
     setNotice(`Gagal hapus: ${err.message}`, "err");
   } finally {
-    userBusy--;
     deleteBtn.disabled = false;
   }
 }
@@ -745,69 +350,37 @@ navMailBtn.addEventListener("click", () => switchPage("mail", true));
 navDocsBtn.addEventListener("click", () => switchPage("docs", true));
 backFromDocsBtn.addEventListener("click", () => switchPage("mail", true));
 
-domainSelect.addEventListener("change", () => {
-  const u = usernameInput.value.trim() || randomUsername();
-  applyEmail(`${u}@${currentDomain()}`, true);
-});
-
 usernameInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") {
     const u = usernameInput.value.trim() || randomUsername();
-    applyEmail(`${u}@${currentDomain()}`, true);
+    applyEmail(`${u}@${CUSTOM_DOMAIN}`, true);
   }
 });
 
 usernameInput.addEventListener("change", () => {
   const u = usernameInput.value.trim() || randomUsername();
-  applyEmail(`${u}@${currentDomain()}`, true);
+  applyEmail(`${u}@${CUSTOM_DOMAIN}`, true);
 });
 
 createEmailBtn.addEventListener("click", () => {
   const raw = usernameInput.value.trim();
   const u = raw ? raw.toLowerCase().replace(/[^a-z0-9._+-]/g, "") : randomUsername();
-  applyEmail(`${u}@${currentDomain()}`, true);
-  setNotice(`Email aktif dibuat: ${u}@${currentDomain()}`, "ok");
+  applyEmail(`${u}@${CUSTOM_DOMAIN}`, true);
+  setNotice(`Email aktif dibuat: ${u}@${CUSTOM_DOMAIN}`, "ok");
 });
 
 latestMsgBtn.addEventListener("click", () => {
-  loadMailbox(true, true);
+  loadMailbox(true);
 });
 
 randomBtn.addEventListener("click", () => {
   const generated = randomUsername();
-  applyEmail(`${generated}@${currentDomain()}`, true);
+  applyEmail(`${generated}@${CUSTOM_DOMAIN}`, true);
   setNotice(`Username acak: ${generated}`, "ok");
 });
 
-// Refresh manual: tombol TIDAK dikunci, boleh diklik berkali-kali.
-// Kalau kliknya terlalu cepat, tampilkan peringatan (permintaan tetap diantre, maksimal 1 antrean).
-const FAST_CLICK_MS = 3000;     // jarak antar klik yang dianggap terlalu cepat
-let lastRefreshClick = 0;
-let fastClicks = 0;
-let refreshWarnTimer = null;
-
-function showRefreshWarn(msg) {
-  refreshWarn.textContent = msg;
-  refreshWarn.classList.remove("hidden");
-  clearTimeout(refreshWarnTimer);
-  refreshWarnTimer = setTimeout(() => refreshWarn.classList.add("hidden"), 5000);
-}
-
 refreshBtn.addEventListener("click", () => {
-  const now = Date.now();
-  fastClicks = now - lastRefreshClick < FAST_CLICK_MS ? fastClicks + 1 : 0;
-  lastRefreshClick = now;
-
-  if (fastClicks >= 1) {
-    const cd = Math.ceil(cooldownLeftMs() / 1000);
-    const wait = cd > 0 ? ` Saat ini harus menunggu ${cd} detik.` : "";
-    showRefreshWarn(
-      fastClicks >= 4
-        ? `⚠️ Terlalu cepat! Kamu sudah klik ${fastClicks + 1}x beruntun. CatchMail hanya mengizinkan 1 permintaan per 20 detik, jadi klik berulang hanya diantre dan bisa kena batas laju (HTTP 429).${wait}`
-        : `⚠️ Klik kamu terlalu cepat! CatchMail membatasi 1 permintaan per 20 detik, permintaan akan diantre dan mungkin tertunda.${wait}`
-    );
-  }
-  loadMailbox(false, true);
+  loadMailbox(false);
 });
 
 copyBtn.addEventListener("click", async () => {
@@ -841,11 +414,7 @@ tabTextBtn.addEventListener("click", () => {
   bodyMode = "text";
   renderDetail();
 });
-deleteBtn.addEventListener("click", async () => {
-  if (!selectedId) return;
-  const ok = await confirmComic();
-  if (ok) deleteMessage();
-});
+deleteBtn.addEventListener("click", deleteMessage);
 
 window.addEventListener("popstate", () => {
   const fromUrl = parseAddressFromPath();
@@ -864,109 +433,14 @@ const savedEmail = localStorage.getItem(STORAGE_ADDR);
 if (urlEmail) {
   applyEmail(urlEmail, false);
 } else if (savedEmail && savedEmail.includes("@")) {
-  applyEmail(savedEmail, false);
+  const savedUser = savedEmail.split("@")[0];
+  applyEmail(`${savedUser}@${CUSTOM_DOMAIN}`, false);
 } else {
-  applyEmail(`${randomUsername()}@${DEFAULT_DOMAIN}`, false);
+  applyEmail(`${randomUsername()}@${CUSTOM_DOMAIN}`, false);
 }
 
-// Ticker 1 detik: hitung mundur real-time + jadwal cek otomatis
 timer = setInterval(() => {
-  const now = Date.now();
-  const cd = cooldownLeftMs();
-
-  if (cd > 0 || detailLoading) {
-    renderCountdown();
-  } else if (noticeText.textContent.startsWith("⏳")) {
-    setNotice("", "");
-  }
-
-  if (online) {
-    if (mailboxLoading) {
-      statusText.textContent = "Online • memeriksa pesan...";
-    } else if (cd > 0) {
-      statusText.textContent = `Online • menunggu batas laju ${Math.ceil(cd / 1000)} dtk`;
-    } else {
-      const left = Math.max(0, Math.ceil((nextPollAt - now) / 1000));
-      statusText.textContent = `Online • cek berikutnya ${left} dtk`;
-    }
-  } else {
-    const left = Math.max(0, Math.ceil((nextPollAt - now) / 1000));
-    statusText.textContent = `Offline / gagal cek • coba lagi ${left} dtk`;
-  }
-
-  updateRefreshLabel();
-
-  if (currentEmail && document.visibilityState === "visible" && !mailboxLoading && !detailLoading && !prefetchRunning && userBusy === 0 && now >= nextPollAt) {
+  if (currentEmail && document.visibilityState === "visible") {
     loadMailbox(false);
   }
-}, 1000);
-
-// Tampilkan base URL sesuai domain yang sedang dipakai di halaman dokumentasi
-const baseUrlText = document.getElementById("baseUrlText");
-if (baseUrlText) baseUrlText.textContent = window.location.origin;
-
-// Ganti placeholder {{BASE}} di dokumentasi dengan domain yang sedang dipakai
-(function fillDocsBase() {
-  const walker = document.createTreeWalker(docsView, NodeFilter.SHOW_TEXT);
-  const nodes = [];
-  while (walker.nextNode()) nodes.push(walker.currentNode);
-  nodes.forEach((n) => {
-    if (n.nodeValue.includes("{{BASE}}")) n.nodeValue = n.nodeValue.split("{{BASE}}").join(window.location.origin);
-  });
-})();
-
-// Tab cURL / JavaScript / Python di dokumentasi
-document.querySelectorAll(".code-tabs").forEach((box) => {
-  const btns = box.querySelectorAll(".tab-pill");
-  btns.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const t = btn.getAttribute("data-tab");
-      btns.forEach((b) => b.classList.toggle("active", b === btn));
-      box.querySelectorAll("[data-panel]").forEach((pnl) => {
-        pnl.classList.toggle("hidden", pnl.getAttribute("data-panel") !== t);
-      });
-    });
-  });
-});
-
-renderDocsLive();
-
-// ---- Pop-up konfirmasi gaya komik
-const confirmModal = document.getElementById("confirmModal");
-const confirmOkBtn = document.getElementById("confirmOkBtn");
-const confirmCancelBtn = document.getElementById("confirmCancelBtn");
-
-function confirmComic() {
-  return new Promise((resolve) => {
-    // Pastikan modal berada langsung di body agar tidak terpengaruh posisi parent/scroll
-    if (confirmModal.parentElement !== document.body) {
-      document.body.appendChild(confirmModal);
-    }
-    confirmModal.classList.remove("hidden");
-    confirmModal.classList.add("show");
-    confirmModal.scrollTop = 0;
-    confirmCancelBtn.focus();
-
-    let settled = false;
-    const finish = (result) => {
-      if (settled) return;
-      settled = true;
-      confirmModal.classList.remove("show");
-      confirmModal.classList.add("hidden");
-      confirmOkBtn.removeEventListener("click", onOk);
-      confirmCancelBtn.removeEventListener("click", onCancel);
-      confirmModal.removeEventListener("click", onOverlay);
-      document.removeEventListener("keydown", onKey);
-      resolve(result);
-    };
-    const onOk = (e) => { e.stopPropagation(); finish(true); };
-    const onCancel = (e) => { e.stopPropagation(); finish(false); };
-    const onOverlay = (e) => { if (e.target === confirmModal) finish(false); };
-    const onKey = (e) => { if (e.key === "Escape") finish(false); };
-
-    confirmOkBtn.addEventListener("click", onOk);
-    confirmCancelBtn.addEventListener("click", onCancel);
-    confirmModal.addEventListener("click", onOverlay);
-    document.addEventListener("keydown", onKey);
-  });
-}
+}, 6000);

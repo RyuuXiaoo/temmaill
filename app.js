@@ -1,8 +1,7 @@
 const BASE_URL = "https://generator.xs-pedia.cyou";
 const PROXY_API = `${BASE_URL}/api/catchmail`;
 const DIRECT_API = "https://api.catchmail.io/api/v1";
-const DOMAINS = ["xs-pedia.cyou", "xs-pedia.cv", "xs-pedia.web.id"];
-const DEFAULT_DOMAIN = DOMAINS[0];
+const CUSTOM_DOMAIN = "xs-pedia.cyou";
 const STORAGE_ADDR = "pow_catchmail_addr";
 
 const FIRST_NAMES = [
@@ -99,11 +98,6 @@ function randomUsername() {
   return `${pick(FIRST_NAMES)}${pick(GOOD_WORDS)}${num}`;
 }
 
-function selectedDomain() {
-  const v = domainSelect && domainSelect.value;
-  return DOMAINS.includes(v) ? v : DEFAULT_DOMAIN;
-}
-
 function parseAddressFromPath() {
   const rawPath = decodeURIComponent(window.location.pathname || "/").replace(/^\/+|\/+$/g, "");
   if (!rawPath) return "";
@@ -111,14 +105,13 @@ function parseAddressFromPath() {
     const clean = rawPath.trim().toLowerCase();
     const parts = clean.split("@");
     const user = (parts[0] || "").replace(/[^a-z0-9._+-]/g, "");
-    const dom = DOMAINS.includes(parts[1]) ? parts[1] : selectedDomain();
     if (user) {
-      return `${user}@${dom}`;
+      return `${user}@${CUSTOM_DOMAIN}`;
     }
   } else {
     const user = rawPath.trim().toLowerCase().replace(/[^a-z0-9._+-]/g, "");
     if (user && !user.includes(".")) {
-      return `${user}@${selectedDomain()}`;
+      return `${user}@${CUSTOM_DOMAIN}`;
     }
   }
   return "";
@@ -127,12 +120,10 @@ function parseAddressFromPath() {
 function applyEmail(email, updateUrl = false) {
   const clean = email.trim().toLowerCase();
   const user = (clean.split("@")[0] || "").replace(/[^a-z0-9._+-]/g, "") || randomUsername();
-  const domPart = clean.split("@")[1];
-  const domain = DOMAINS.includes(domPart) ? domPart : selectedDomain();
-  currentEmail = `${user}@${domain}`;
+  currentEmail = `${user}@${CUSTOM_DOMAIN}`;
 
   usernameInput.value = user;
-  domainSelect.value = domain;
+  domainSelect.value = CUSTOM_DOMAIN;
   activeEmailText.textContent = currentEmail;
   localStorage.setItem(STORAGE_ADDR, currentEmail);
 
@@ -359,28 +350,23 @@ navMailBtn.addEventListener("click", () => switchPage("mail", true));
 navDocsBtn.addEventListener("click", () => switchPage("docs", true));
 backFromDocsBtn.addEventListener("click", () => switchPage("mail", true));
 
-domainSelect.addEventListener("change", () => {
-  const u = usernameInput.value.trim() || randomUsername();
-  applyEmail(`${u}@${selectedDomain()}`, true);
-});
-
 usernameInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") {
     const u = usernameInput.value.trim() || randomUsername();
-    applyEmail(`${u}@${selectedDomain()}`, true);
+    applyEmail(`${u}@${CUSTOM_DOMAIN}`, true);
   }
 });
 
 usernameInput.addEventListener("change", () => {
   const u = usernameInput.value.trim() || randomUsername();
-  applyEmail(`${u}@${selectedDomain()}`, true);
+  applyEmail(`${u}@${CUSTOM_DOMAIN}`, true);
 });
 
 createEmailBtn.addEventListener("click", () => {
   const raw = usernameInput.value.trim();
   const u = raw ? raw.toLowerCase().replace(/[^a-z0-9._+-]/g, "") : randomUsername();
-  applyEmail(`${u}@${selectedDomain()}`, true);
-  setNotice(`Email aktif dibuat: ${u}@${selectedDomain()}`, "ok");
+  applyEmail(`${u}@${CUSTOM_DOMAIN}`, true);
+  setNotice(`Email aktif dibuat: ${u}@${CUSTOM_DOMAIN}`, "ok");
 });
 
 latestMsgBtn.addEventListener("click", () => {
@@ -389,7 +375,7 @@ latestMsgBtn.addEventListener("click", () => {
 
 randomBtn.addEventListener("click", () => {
   const generated = randomUsername();
-  applyEmail(`${generated}@${selectedDomain()}`, true);
+  applyEmail(`${generated}@${CUSTOM_DOMAIN}`, true);
   setNotice(`Username acak: ${generated}`, "ok");
 });
 
@@ -447,9 +433,10 @@ const savedEmail = localStorage.getItem(STORAGE_ADDR);
 if (urlEmail) {
   applyEmail(urlEmail, false);
 } else if (savedEmail && savedEmail.includes("@")) {
-  applyEmail(savedEmail, false);
+  const savedUser = savedEmail.split("@")[0];
+  applyEmail(`${savedUser}@${CUSTOM_DOMAIN}`, false);
 } else {
-  applyEmail(`${randomUsername()}@${selectedDomain()}`, false);
+  applyEmail(`${randomUsername()}@${CUSTOM_DOMAIN}`, false);
 }
 
 timer = setInterval(() => {

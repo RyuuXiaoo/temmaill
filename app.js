@@ -1,10 +1,7 @@
 const BASE_URL = "https://generator.xs-pedia.cyou";
-const PROXY_API = "/api/catchmail"; // relative: selalu same-origin, jalan di domain mana pun
+const PROXY_API = `${BASE_URL}/api/catchmail`;
 const DIRECT_API = "https://api.catchmail.io/api/v1";
-const DOMAINS = ["xs-pedia.cyou"];
-const DEFAULT_DOMAIN = DOMAINS[0];
-const POLL_BASE_MS = 10000;
-const POLL_MAX_MS = 60000;
+const CUSTOM_DOMAIN = "xs-pedia.cyou";
 const STORAGE_ADDR = "pow_catchmail_addr";
 
 const FIRST_NAMES = [
@@ -101,11 +98,6 @@ function randomUsername() {
   return `${pick(FIRST_NAMES)}${pick(GOOD_WORDS)}${num}`;
 }
 
-function selectedDomain() {
-  const v = domainSelect && domainSelect.value;
-  return DOMAINS.includes(v) ? v : DEFAULT_DOMAIN;
-}
-
 function parseAddressFromPath() {
   const rawPath = decodeURIComponent(window.location.pathname || "/").replace(/^\/+|\/+$/g, "");
   if (!rawPath) return "";
@@ -113,14 +105,13 @@ function parseAddressFromPath() {
     const clean = rawPath.trim().toLowerCase();
     const parts = clean.split("@");
     const user = (parts[0] || "").replace(/[^a-z0-9._+-]/g, "");
-    const dom = DOMAINS.includes(parts[1]) ? parts[1] : selectedDomain();
     if (user) {
-      return `${user}@${dom}`;
+      return `${user}@${CUSTOM_DOMAIN}`;
     }
   } else {
     const user = rawPath.trim().toLowerCase().replace(/[^a-z0-9._+-]/g, "");
     if (user && !user.includes(".")) {
-      return `${user}@${selectedDomain()}`;
+      return `${user}@${CUSTOM_DOMAIN}`;
     }
   }
   return "";
@@ -129,12 +120,10 @@ function parseAddressFromPath() {
 function applyEmail(email, updateUrl = false) {
   const clean = email.trim().toLowerCase();
   const user = (clean.split("@")[0] || "").replace(/[^a-z0-9._+-]/g, "") || randomUsername();
-  const domPart = clean.split("@")[1];
-  const domain = DOMAINS.includes(domPart) ? domPart : selectedDomain();
-  currentEmail = `${user}@${domain}`;
+  currentEmail = `${user}@${CUSTOM_DOMAIN}`;
 
   usernameInput.value = user;
-  domainSelect.value = domain;
+  domainSelect.value = CUSTOM_DOMAIN;
   activeEmailText.textContent = currentEmail;
   localStorage.setItem(STORAGE_ADDR, currentEmail);
 
@@ -149,78 +138,41 @@ function applyEmail(email, updateUrl = false) {
   loadMailbox();
 }
 
-async function fetchWithTimeout(url, options, ms = 15000) {
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), ms);
-  try {
-    return await fetch(url, { ...options, signal: ctrl.signal, cache: "no-store" });
-  } finally {
-    clearTimeout(t);
-  }
-}
-
 async function callCatchmail(pathAndQuery, method = "GET") {
   const endpoints = [`${PROXY_API}${pathAndQuery}`, `${DIRECT_API}${pathAndQuery}`];
-  const errors = [];
+  let lastErr = null;
 
   for (const url of endpoints) {
-    const label = url.startsWith("/") ? "proxy" : "direct";
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const res = await fetchWithTimeout(url, {
-          method,
-          headers: { Accept: "application/json" }
-        });
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: { Accept: "application/json" }
+      });
+      const ct = res.headers.get("content-type") || "";
+      const data = ct.includes("application/json")
+        ? await res.json().catch(() => ({}))
+        : await res.text().catch(() => "");
 
-        if (res.status === 429) {
-          const ra = parseInt(res.headers.get("retry-after") || "", 10);
-          const e = new Error("Terlalu banyak permintaan (429), mencoba lagi otomatis...");
-          e.rateLimited = true;
-          e.retryAfter = Number.isFinite(ra) ? ra : 0;
-          throw e;
-        }
-
-        const ct = res.headers.get("content-type") || "";
-        const data = ct.includes("application/json")
-          ? await res.json().catch(() => ({}))
-          : await res.text().catch(() => "");
-
-        if (!res.ok) {
-          const apiErr = typeof data === "object" && data !== null ? data.error : null;
-          const e = new Error(apiErr?.message || `HTTP ${res.status}`);
-          e.httpStatus = res.status;
-          throw e;
-        }
-        if (res.status === 204 || method === "DELETE") {
-          return {};
-        }
-        if (typeof data !== "object" || data === null) {
-          throw new Error("Respons tidak valid");
-        }
-        return data;
-      } catch (err) {
-        // Rate limit: langsung berhenti, jangan menambah beban ke API
-        if (err.rateLimited) throw err;
-        const msg = err.name === "AbortError" ? "timeout" : err.message;
-        errors.push(`${label}: ${msg}`);
-        // Error HTTP 4xx dari server: jangan diulang / jangan fallback
-        if (err.httpStatus && err.httpStatus >= 400 && err.httpStatus < 500) {
-          throw new Error(errors.join(" | "));
-        }
-        if (!/Failed to fetch|NetworkError|Load failed|timeout/i.test(msg)) break;
-        await new Promise((r) => setTimeout(r, 500));
+      if (!res.ok) {
+        const apiErr = typeof data === "object" && data !== null ? data.error : null;
+        throw new Error(apiErr?.message || `HTTP ${res.status}`);
       }
+      if (res.status === 204 || method === "DELETE") {
+        return {};
+      }
+      if (typeof data !== "object" || data === null) {
+        throw new Error("Respons tidak valid");
+      }
+      return data;
+    } catch (err) {
+      lastErr = err;
     }
   }
-  throw new Error(errors.slice(-3).join(" | ") || "Gagal terhubung ke API");
+  throw lastErr || new Error("Gagal terhubung ke API");
 }
 
-let loadingMailbox = false;
-let pollDelay = POLL_BASE_MS;
-
 async function loadMailbox(autoOpenLatest = false) {
-  if (!currentEmail || loadingMailbox) return;
-  loadingMailbox = true;
+  if (!currentEmail) return;
   refreshBtn.disabled = true;
   latestMsgBtn.disabled = true;
   try {
@@ -229,8 +181,7 @@ async function loadMailbox(autoOpenLatest = false) {
     messages = Array.isArray(data.messages) ? data.messages : [];
     const total = data.total ?? messages.length;
     inboxMeta.textContent = `${total} pesan • ${new Date().toLocaleTimeString("id-ID")}`;
-    pollDelay = POLL_BASE_MS;
-    setOnlineStatus(true, `Online • cek otomatis tiap ${POLL_BASE_MS / 1000} detik`);
+    setOnlineStatus(true, "Online • cek otomatis tiap 6 detik");
     setNotice("", "");
     renderList();
 
@@ -241,17 +192,9 @@ async function loadMailbox(autoOpenLatest = false) {
       setNotice("Belum ada pesan masuk di kotak masuk ini.", "err");
     }
   } catch (err) {
-    if (err.rateLimited) {
-      pollDelay = Math.min(Math.max(err.retryAfter * 1000, pollDelay * 2), POLL_MAX_MS);
-      setOnlineStatus(false, `Dibatasi server • coba lagi ${Math.round(pollDelay / 1000)} detik`);
-      setNotice("Server membatasi permintaan (429). Menunggu lalu mencoba lagi otomatis.", "err");
-    } else {
-      pollDelay = Math.min(pollDelay * 2, POLL_MAX_MS);
-      setOnlineStatus(false, "Offline / gagal cek");
-      setNotice(`Gagal memuat: ${err.message}`, "err");
-    }
+    setOnlineStatus(false, "Offline / gagal cek");
+    setNotice(`Gagal memuat: ${err.message}`, "err");
   } finally {
-    loadingMailbox = false;
     refreshBtn.disabled = false;
     latestMsgBtn.disabled = false;
   }
@@ -407,28 +350,23 @@ navMailBtn.addEventListener("click", () => switchPage("mail", true));
 navDocsBtn.addEventListener("click", () => switchPage("docs", true));
 backFromDocsBtn.addEventListener("click", () => switchPage("mail", true));
 
-domainSelect.addEventListener("change", () => {
-  const u = usernameInput.value.trim() || randomUsername();
-  applyEmail(`${u}@${selectedDomain()}`, true);
-});
-
 usernameInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") {
     const u = usernameInput.value.trim() || randomUsername();
-    applyEmail(`${u}@${selectedDomain()}`, true);
+    applyEmail(`${u}@${CUSTOM_DOMAIN}`, true);
   }
 });
 
 usernameInput.addEventListener("change", () => {
   const u = usernameInput.value.trim() || randomUsername();
-  applyEmail(`${u}@${selectedDomain()}`, true);
+  applyEmail(`${u}@${CUSTOM_DOMAIN}`, true);
 });
 
 createEmailBtn.addEventListener("click", () => {
   const raw = usernameInput.value.trim();
   const u = raw ? raw.toLowerCase().replace(/[^a-z0-9._+-]/g, "") : randomUsername();
-  applyEmail(`${u}@${selectedDomain()}`, true);
-  setNotice(`Email aktif dibuat: ${u}@${selectedDomain()}`, "ok");
+  applyEmail(`${u}@${CUSTOM_DOMAIN}`, true);
+  setNotice(`Email aktif dibuat: ${u}@${CUSTOM_DOMAIN}`, "ok");
 });
 
 latestMsgBtn.addEventListener("click", () => {
@@ -437,7 +375,7 @@ latestMsgBtn.addEventListener("click", () => {
 
 randomBtn.addEventListener("click", () => {
   const generated = randomUsername();
-  applyEmail(`${generated}@${selectedDomain()}`, true);
+  applyEmail(`${generated}@${CUSTOM_DOMAIN}`, true);
   setNotice(`Username acak: ${generated}`, "ok");
 });
 
@@ -457,7 +395,7 @@ copyBtn.addEventListener("click", async () => {
 
 linkBtn.addEventListener("click", async () => {
   if (!currentEmail) return;
-  const shareUrl = `${window.location.origin}/${encodeURIComponent(currentEmail)}`;
+  const shareUrl = `${BASE_URL}/${encodeURIComponent(currentEmail)}`;
   window.history.replaceState({}, "", `/${encodeURIComponent(currentEmail)}`);
   try {
     await navigator.clipboard.writeText(shareUrl);
@@ -495,35 +433,14 @@ const savedEmail = localStorage.getItem(STORAGE_ADDR);
 if (urlEmail) {
   applyEmail(urlEmail, false);
 } else if (savedEmail && savedEmail.includes("@")) {
-  applyEmail(savedEmail, false);
+  const savedUser = savedEmail.split("@")[0];
+  applyEmail(`${savedUser}@${CUSTOM_DOMAIN}`, false);
 } else {
-  applyEmail(`${randomUsername()}@${selectedDomain()}`, false);
+  applyEmail(`${randomUsername()}@${CUSTOM_DOMAIN}`, false);
 }
 
-// Auto refresh hanya berjalan saat tab/web sedang dibuka (terlihat).
-function stopPoll() {
-  if (timer) clearTimeout(timer);
-  timer = null;
-}
-
-function schedulePoll() {
-  stopPoll();
-  if (document.visibilityState !== "visible") return;
-  timer = setTimeout(async () => {
-    if (currentEmail && document.visibilityState === "visible") {
-      await loadMailbox(false);
-    }
-    schedulePoll();
-  }, pollDelay);
-}
-
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") {
-    // web dibuka lagi: langsung cek sekali, lalu lanjut berkala
-    loadMailbox(false).finally(schedulePoll);
-  } else {
-    stopPoll();
+timer = setInterval(() => {
+  if (currentEmail && document.visibilityState === "visible") {
+    loadMailbox(false);
   }
-});
-
-schedulePoll();
+}, 6000);

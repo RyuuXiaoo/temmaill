@@ -41,7 +41,7 @@ body {
 .comic-title {
   margin: 0;
   font-family: "Bangers", Impact, sans-serif;
-  font-size: clamp(44px, 11vw, 62px);
+  font-size: clamp(34px, 9.5vw, 56px);
   letter-spacing: 2px;
   line-height: 1;
   color: var(--red);
@@ -549,6 +549,195 @@ body {
   color: #374151;
 }
 
+
+
+/* ===== Pop-up konfirmasi komik ===== */
+.modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100vw;
+  height: 100dvh;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(17, 24, 39, 0.65);
+  overflow-y: auto;
+}
+.modal-overlay.hidden {
+  display: none !important;
+}
+
+.modal-card {
+  position: relative;
+  width: 100%;
+  max-width: 340px;
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  margin: auto;
+  background: var(--white);
+  border: 3.5px solid var(--ink);
+  border-radius: 18px;
+  box-shadow: 8px 8px 0 var(--ink);
+  padding: 34px 20px 20px;
+  text-align: center;
+}
+.modal-burst {
+  position: absolute;
+  top: -22px;
+  left: 50%;
+  transform: translateX(-50%) rotate(-6deg);
+  background: var(--red);
+  color: var(--white);
+  font-family: "Bangers", Impact, sans-serif;
+  font-size: 24px;
+  letter-spacing: 1px;
+  padding: 4px 18px;
+  border: 3px solid var(--ink);
+  border-radius: 10px;
+  box-shadow: 3px 3px 0 var(--ink);
+  white-space: nowrap;
+}
+.modal-title {
+  font-family: "Bangers", Impact, sans-serif;
+  font-size: 34px;
+  letter-spacing: 1px;
+  margin: 0 0 6px;
+  color: var(--ink);
+}
+.modal-text {
+  margin: 0 0 18px;
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.modal-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.modal-actions .comic-btn {
+  padding: 12px 6px;
+  font-size: 13px;
+}
+
+/* ===== Dropdown isi pesan tepat di bawah pesan yang diklik ===== */
+.message-list .detail-panel {
+  margin: -8px 0 4px;
+  padding: 12px 10px 10px;
+  border: 2px solid var(--ink);
+  border-top: 2px dashed var(--ink);
+  border-radius: 0 0 12px 12px;
+  background: #fffef0;
+  box-shadow: 3px 3px 0 var(--ink);
+  animation: drop-in 0.22s ease-out;
+  transform-origin: top center;
+}
+.message-list .msg-row.selected {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+  background: #fef9c3;
+}
+@keyframes drop-in {
+  from { opacity: 0; transform: translateY(-8px) scaleY(0.92); }
+  to { opacity: 1; transform: translateY(0) scaleY(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .message-list .detail-panel { animation: none; }
+}
+
 .hidden {
   display: none !important;
+}
+
+/* ===== ID pesan ===== */
+.msg-row-id {
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #4b5563;
+}
+
+.msg-row-id code,
+.docs-table code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: #e5e7eb;
+  border: 1.5px solid var(--ink);
+  border-radius: 5px;
+  padding: 0 5px;
+  word-break: break-all;
+}
+
+.msg-row-id code[data-copy-id] {
+  cursor: copy;
+}
+
+.detail-id {
+  margin-top: 6px;
+}
+
+/* ===== Peringatan klik refresh terlalu cepat ===== */
+.refresh-warn {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: #fef08a;
+  color: #7c2d12;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 2px 2px 0px var(--ink);
+}
+
+/* ===== Docs tambahan ===== */
+.docs-sub {
+  margin: 10px 0 6px;
+  font-size: 12px;
+}
+
+.docs-table {
+  width: 100%;
+  margin: 8px 0;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.docs-table th,
+.docs-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 6px 6px;
+  border-bottom: 1.5px solid #d1d5db;
+}
+
+.docs-table th {
+  border-bottom: 2px solid var(--ink);
+}
+
+.code-tabs {
+  margin: 8px 0;
+}
+
+.code-tabs .detail-tabs {
+  margin-bottom: 6px;
+}
+
+.docs-live-meta {
+  margin-top: 2px;
+  font-size: 11px;
+  color: #4b5563;
+}
+
+.docs-live-code {
+  margin-top: 6px;
+  font-size: 10.5px;
+}
+
+.docs-section .docs-code.hidden,
+.docs-code.hidden {
+  display: none;
 }

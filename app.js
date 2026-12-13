@@ -1,7 +1,8 @@
 const BASE_URL = "https://generator.xs-pedia.cyou";
-const PROXY_API = `${BASE_URL}/api/catchmail`;
+const PROXY_API = "/api/catchmail"; // relative: selalu same-origin, jalan di domain mana pun
 const DIRECT_API = "https://api.catchmail.io/api/v1";
-const CUSTOM_DOMAIN = "xs-pedia.cyou";
+const DOMAINS = ["xs-pedia.cyou", "xs-pedia.cv", "xs-pedia.web.id"];
+const DEFAULT_DOMAIN = DOMAINS[0];
 const STORAGE_ADDR = "pow_catchmail_addr";
 
 const FIRST_NAMES = [
@@ -98,6 +99,11 @@ function randomUsername() {
   return `${pick(FIRST_NAMES)}${pick(GOOD_WORDS)}${num}`;
 }
 
+function selectedDomain() {
+  const v = domainSelect && domainSelect.value;
+  return DOMAINS.includes(v) ? v : DEFAULT_DOMAIN;
+}
+
 function parseAddressFromPath() {
   const rawPath = decodeURIComponent(window.location.pathname || "/").replace(/^\/+|\/+$/g, "");
   if (!rawPath) return "";
@@ -105,13 +111,14 @@ function parseAddressFromPath() {
     const clean = rawPath.trim().toLowerCase();
     const parts = clean.split("@");
     const user = (parts[0] || "").replace(/[^a-z0-9._+-]/g, "");
+    const dom = DOMAINS.includes(parts[1]) ? parts[1] : selectedDomain();
     if (user) {
-      return `${user}@${CUSTOM_DOMAIN}`;
+      return `${user}@${dom}`;
     }
   } else {
     const user = rawPath.trim().toLowerCase().replace(/[^a-z0-9._+-]/g, "");
     if (user && !user.includes(".")) {
-      return `${user}@${CUSTOM_DOMAIN}`;
+      return `${user}@${selectedDomain()}`;
     }
   }
   return "";
@@ -120,10 +127,12 @@ function parseAddressFromPath() {
 function applyEmail(email, updateUrl = false) {
   const clean = email.trim().toLowerCase();
   const user = (clean.split("@")[0] || "").replace(/[^a-z0-9._+-]/g, "") || randomUsername();
-  currentEmail = `${user}@${CUSTOM_DOMAIN}`;
+  const domPart = clean.split("@")[1];
+  const domain = DOMAINS.includes(domPart) ? domPart : selectedDomain();
+  currentEmail = `${user}@${domain}`;
 
   usernameInput.value = user;
-  domainSelect.value = CUSTOM_DOMAIN;
+  domainSelect.value = domain;
   activeEmailText.textContent = currentEmail;
   localStorage.setItem(STORAGE_ADDR, currentEmail);
 
@@ -138,37 +147,55 @@ function applyEmail(email, updateUrl = false) {
   loadMailbox();
 }
 
+async function fetchWithTimeout(url, options, ms = 15000) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fetch(url, { ...options, signal: ctrl.signal, cache: "no-store" });
+  } finally {
+    clearTimeout(t);
+  }
+}
+
 async function callCatchmail(pathAndQuery, method = "GET") {
   const endpoints = [`${PROXY_API}${pathAndQuery}`, `${DIRECT_API}${pathAndQuery}`];
-  let lastErr = null;
+  const errors = [];
 
   for (const url of endpoints) {
-    try {
-      const res = await fetch(url, {
-        method,
-        headers: { Accept: "application/json" }
-      });
-      const ct = res.headers.get("content-type") || "";
-      const data = ct.includes("application/json")
-        ? await res.json().catch(() => ({}))
-        : await res.text().catch(() => "");
+    // coba tiap endpoint maks 2x (jaringan seluler kadang putus sesaat)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetchWithTimeout(url, {
+          method,
+          headers: { Accept: "application/json" }
+        });
+        const ct = res.headers.get("content-type") || "";
+        const data = ct.includes("application/json")
+          ? await res.json().catch(() => ({}))
+          : await res.text().catch(() => "");
 
-      if (!res.ok) {
-        const apiErr = typeof data === "object" && data !== null ? data.error : null;
-        throw new Error(apiErr?.message || `HTTP ${res.status}`);
+        if (!res.ok) {
+          const apiErr = typeof data === "object" && data !== null ? data.error : null;
+          throw new Error(apiErr?.message || `HTTP ${res.status}`);
+        }
+        if (res.status === 204 || method === "DELETE") {
+          return {};
+        }
+        if (typeof data !== "object" || data === null) {
+          throw new Error("Respons tidak valid");
+        }
+        return data;
+      } catch (err) {
+        const label = url.startsWith("/") ? "proxy" : "direct";
+        const msg = err.name === "AbortError" ? "timeout" : err.message;
+        errors[errors.length] = `${label}: ${msg}`;
+        // HTTP error dari server (bukan gangguan jaringan) tidak perlu diulang
+        if (!/Failed to fetch|NetworkError|Load failed|timeout/i.test(msg)) break;
+        await new Promise((r) => setTimeout(r, 500));
       }
-      if (res.status === 204 || method === "DELETE") {
-        return {};
-      }
-      if (typeof data !== "object" || data === null) {
-        throw new Error("Respons tidak valid");
-      }
-      return data;
-    } catch (err) {
-      lastErr = err;
     }
   }
-  throw lastErr || new Error("Gagal terhubung ke API");
+  throw new Error(errors.slice(-3).join(" | ") || "Gagal terhubung ke API");
 }
 
 async function loadMailbox(autoOpenLatest = false) {
@@ -350,23 +377,28 @@ navMailBtn.addEventListener("click", () => switchPage("mail", true));
 navDocsBtn.addEventListener("click", () => switchPage("docs", true));
 backFromDocsBtn.addEventListener("click", () => switchPage("mail", true));
 
+domainSelect.addEventListener("change", () => {
+  const u = usernameInput.value.trim() || randomUsername();
+  applyEmail(`${u}@${selectedDomain()}`, true);
+});
+
 usernameInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") {
     const u = usernameInput.value.trim() || randomUsername();
-    applyEmail(`${u}@${CUSTOM_DOMAIN}`, true);
+    applyEmail(`${u}@${selectedDomain()}`, true);
   }
 });
 
 usernameInput.addEventListener("change", () => {
   const u = usernameInput.value.trim() || randomUsername();
-  applyEmail(`${u}@${CUSTOM_DOMAIN}`, true);
+  applyEmail(`${u}@${selectedDomain()}`, true);
 });
 
 createEmailBtn.addEventListener("click", () => {
   const raw = usernameInput.value.trim();
   const u = raw ? raw.toLowerCase().replace(/[^a-z0-9._+-]/g, "") : randomUsername();
-  applyEmail(`${u}@${CUSTOM_DOMAIN}`, true);
-  setNotice(`Email aktif dibuat: ${u}@${CUSTOM_DOMAIN}`, "ok");
+  applyEmail(`${u}@${selectedDomain()}`, true);
+  setNotice(`Email aktif dibuat: ${u}@${selectedDomain()}`, "ok");
 });
 
 latestMsgBtn.addEventListener("click", () => {
@@ -375,7 +407,7 @@ latestMsgBtn.addEventListener("click", () => {
 
 randomBtn.addEventListener("click", () => {
   const generated = randomUsername();
-  applyEmail(`${generated}@${CUSTOM_DOMAIN}`, true);
+  applyEmail(`${generated}@${selectedDomain()}`, true);
   setNotice(`Username acak: ${generated}`, "ok");
 });
 
@@ -395,7 +427,7 @@ copyBtn.addEventListener("click", async () => {
 
 linkBtn.addEventListener("click", async () => {
   if (!currentEmail) return;
-  const shareUrl = `${BASE_URL}/${encodeURIComponent(currentEmail)}`;
+  const shareUrl = `${window.location.origin}/${encodeURIComponent(currentEmail)}`;
   window.history.replaceState({}, "", `/${encodeURIComponent(currentEmail)}`);
   try {
     await navigator.clipboard.writeText(shareUrl);
@@ -433,10 +465,9 @@ const savedEmail = localStorage.getItem(STORAGE_ADDR);
 if (urlEmail) {
   applyEmail(urlEmail, false);
 } else if (savedEmail && savedEmail.includes("@")) {
-  const savedUser = savedEmail.split("@")[0];
-  applyEmail(`${savedUser}@${CUSTOM_DOMAIN}`, false);
+  applyEmail(savedEmail, false);
 } else {
-  applyEmail(`${randomUsername()}@${CUSTOM_DOMAIN}`, false);
+  applyEmail(`${randomUsername()}@${selectedDomain()}`, false);
 }
 
 timer = setInterval(() => {

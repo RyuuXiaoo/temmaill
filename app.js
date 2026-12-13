@@ -50,6 +50,10 @@ const detailDate = document.getElementById("detailDate");
 const detailTo = document.getElementById("detailTo");
 const detailBodyWrap = document.getElementById("detailBodyWrap");
 const detailAttachments = document.getElementById("detailAttachments");
+const detailId = document.getElementById("detailId");
+const refreshWarn = document.getElementById("refreshWarn");
+const docsLiveList = document.getElementById("docsLiveList");
+const docsLiveEmail = document.getElementById("docsLiveEmail");
 
 let currentEmail = "";
 let messages = [];
@@ -152,7 +156,7 @@ function applyEmail(email, updateUrl = false) {
 }
 
 // CatchMail: batas laju 1 permintaan / 20 detik (HTTP 429 + header Retry-After).
-const POLL_MS = 30000;      // jeda cek otomatis (sisakan jatah API untuk aksi manual)
+const POLL_MS = 20000;      // jeda cek otomatis: 20 detik (sesuai batas laju CatchMail)
 const SPACING_MS = 20500;   // jarak aman antar request untuk prefetch di latar belakang
 let rateLimitUntil = 0;     // kapan boleh request lagi (setelah kena 429)
 let cooldownTotal = 0;
@@ -413,6 +417,7 @@ async function loadMailbox(autoOpenLatest = false, manual = false) {
 }
 
 function renderList() {
+  renderDocsLive();
   if (!messages.length) {
     messageListEl.innerHTML = `
       <div class="waiting-state">
@@ -437,10 +442,18 @@ function renderList() {
             <span class="msg-row-time">${escapeHtml(timeStr)}</span>
           </div>
           <div class="msg-row-subject">${escapeHtml(m.subject || "(Tanpa Subjek)")}</div>
+          <div class="msg-row-id">ID: <code data-copy-id="${escapeAttr(m.id)}" title="Ketuk untuk menyalin ID">${escapeHtml(m.id)}</code></div>
         </div>
       `;
     })
     .join("");
+
+  messageListEl.querySelectorAll("[data-copy-id]").forEach((el) => {
+    el.addEventListener("click", (e) => {
+      e.stopPropagation(); // jangan buka/tutup pesan saat menyalin ID
+      copyText(el.getAttribute("data-copy-id"), "ID pesan");
+    });
+  });
 
   messageListEl.querySelectorAll(".msg-row").forEach((row) => {
     row.addEventListener("click", () => {
@@ -469,6 +482,7 @@ async function openDetail(id) {
   selectedId = id;
   selectedDetail = null;
   detailTo.textContent = `kepada: ${currentEmail}`;
+  setDetailId(id);
   detailAttachments.classList.add("hidden");
 
   const row = messages.find((m) => m.id === id);
@@ -516,6 +530,49 @@ async function openDetail(id) {
   }
 }
 
+function setDetailId(id) {
+  if (!detailId) return;
+  detailId.innerHTML = id
+    ? `ID: <code data-copy-id="${escapeAttr(id)}" title="Ketuk untuk menyalin ID">${escapeHtml(id)}</code>`
+    : "";
+  const c = detailId.querySelector("[data-copy-id]");
+  if (c) c.addEventListener("click", () => copyText(id, "ID pesan"));
+}
+
+async function copyText(text, label = "Teks") {
+  try {
+    await navigator.clipboard.writeText(text);
+    setNotice(`${label} tersalin: ${text}`, "ok");
+  } catch {
+    setNotice(`Gagal menyalin otomatis. ${label}: ${text}`, "err");
+  }
+}
+
+// Daftar pesan + ID di halaman dokumentasi (memakai data yang sudah dimuat, tanpa request tambahan)
+function renderDocsLive() {
+  if (!docsLiveList) return;
+  if (docsLiveEmail) docsLiveEmail.textContent = currentEmail || "-";
+  if (!messages.length) {
+    docsLiveList.innerHTML = `<p class="docs-note">Belum ada pesan di kotak masuk aktif.</p>`;
+    return;
+  }
+  docsLiveList.innerHTML = messages
+    .map((m) => {
+      const curl = `curl "${BASE_URL}/api/v1/message/${m.id}?mailbox=${encodeURIComponent(currentEmail)}"`;
+      return `
+        <div class="endpoint-item">
+          <div><strong>${escapeHtml(m.subject || "(Tanpa Subjek)")}</strong></div>
+          <div class="docs-live-meta">dari ${escapeHtml(m.from || "-")} • ${escapeHtml(m.date ? new Date(m.date).toLocaleString("id-ID") : "-")}</div>
+          <div class="msg-row-id">ID: <code data-copy-id="${escapeAttr(m.id)}" title="Ketuk untuk menyalin ID">${escapeHtml(m.id)}</code></div>
+          <pre class="docs-code docs-live-code">${escapeHtml(curl)}</pre>
+        </div>`;
+    })
+    .join("");
+  docsLiveList.querySelectorAll("[data-copy-id]").forEach((el) => {
+    el.addEventListener("click", () => copyText(el.getAttribute("data-copy-id"), "ID pesan"));
+  });
+}
+
 function scrollToSelected() {
   requestAnimationFrame(() => {
     const row = messageListEl.querySelector(".msg-row.selected");
@@ -535,6 +592,7 @@ function renderDetail() {
   detailFrom.textContent = d.from || "-";
   detailDate.textContent = d.date ? new Date(d.date).toLocaleString("id-ID") : "-";
   detailTo.textContent = `kepada: ${toStr}`;
+  setDetailId(d.id || selectedId);
 
   tabHtmlBtn.classList.toggle("hidden", !htmlContent);
   tabHtmlBtn.classList.toggle("active", bodyMode === "html" && Boolean(htmlContent));
@@ -653,7 +711,34 @@ randomBtn.addEventListener("click", () => {
   setNotice(`Username acak: ${generated}`, "ok");
 });
 
+// Refresh manual: tombol TIDAK dikunci, boleh diklik berkali-kali.
+// Kalau kliknya terlalu cepat, tampilkan peringatan (permintaan tetap diantre, maksimal 1 antrean).
+const FAST_CLICK_MS = 3000;     // jarak antar klik yang dianggap terlalu cepat
+let lastRefreshClick = 0;
+let fastClicks = 0;
+let refreshWarnTimer = null;
+
+function showRefreshWarn(msg) {
+  refreshWarn.textContent = msg;
+  refreshWarn.classList.remove("hidden");
+  clearTimeout(refreshWarnTimer);
+  refreshWarnTimer = setTimeout(() => refreshWarn.classList.add("hidden"), 5000);
+}
+
 refreshBtn.addEventListener("click", () => {
+  const now = Date.now();
+  fastClicks = now - lastRefreshClick < FAST_CLICK_MS ? fastClicks + 1 : 0;
+  lastRefreshClick = now;
+
+  if (fastClicks >= 1) {
+    const cd = Math.ceil(cooldownLeftMs() / 1000);
+    const wait = cd > 0 ? ` Saat ini harus menunggu ${cd} detik.` : "";
+    showRefreshWarn(
+      fastClicks >= 4
+        ? `⚠️ Terlalu cepat! Kamu sudah klik ${fastClicks + 1}x beruntun. CatchMail hanya mengizinkan 1 permintaan per 20 detik, jadi klik berulang hanya diantre dan bisa kena batas laju (HTTP 429).${wait}`
+        : `⚠️ Klik kamu terlalu cepat! CatchMail membatasi 1 permintaan per 20 detik, permintaan akan diantre dan mungkin tertunda.${wait}`
+    );
+  }
   loadMailbox(false, true);
 });
 
@@ -751,6 +836,32 @@ timer = setInterval(() => {
 // Tampilkan base URL sesuai domain yang sedang dipakai di halaman dokumentasi
 const baseUrlText = document.getElementById("baseUrlText");
 if (baseUrlText) baseUrlText.textContent = window.location.origin;
+
+// Ganti placeholder {{BASE}} di dokumentasi dengan domain yang sedang dipakai
+(function fillDocsBase() {
+  const walker = document.createTreeWalker(docsView, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  nodes.forEach((n) => {
+    if (n.nodeValue.includes("{{BASE}}")) n.nodeValue = n.nodeValue.split("{{BASE}}").join(window.location.origin);
+  });
+})();
+
+// Tab cURL / JavaScript / Python di dokumentasi
+document.querySelectorAll(".code-tabs").forEach((box) => {
+  const btns = box.querySelectorAll(".tab-pill");
+  btns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const t = btn.getAttribute("data-tab");
+      btns.forEach((b) => b.classList.toggle("active", b === btn));
+      box.querySelectorAll("[data-panel]").forEach((pnl) => {
+        pnl.classList.toggle("hidden", pnl.getAttribute("data-panel") !== t);
+      });
+    });
+  });
+});
+
+renderDocsLive();
 
 // ---- Pop-up konfirmasi gaya komik
 const confirmModal = document.getElementById("confirmModal");

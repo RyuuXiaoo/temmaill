@@ -1,7 +1,7 @@
 const BASE_URL = "https://generator.xs-pedia.cyou";
 const PROXY_API = "/api/catchmail"; // relative: selalu same-origin, jalan di domain mana pun
 const DIRECT_API = "https://api.catchmail.io/api/v1";
-const DOMAINS = ["xs-pedia.cyou", "xs-pedia.cv"];
+const DOMAINS = ["xs-pedia.cyou"];
 const DEFAULT_DOMAIN = DOMAINS[0];
 const POLL_BASE_MS = 10000;
 const POLL_MAX_MS = 60000;
@@ -500,7 +500,15 @@ if (urlEmail) {
   applyEmail(`${randomUsername()}@${selectedDomain()}`, false);
 }
 
+// Auto refresh hanya berjalan saat tab/web sedang dibuka (terlihat).
+function stopPoll() {
+  if (timer) clearTimeout(timer);
+  timer = null;
+}
+
 function schedulePoll() {
+  stopPoll();
+  if (document.visibilityState !== "visible") return;
   timer = setTimeout(async () => {
     if (currentEmail && document.visibilityState === "visible") {
       await loadMailbox(false);
@@ -508,4 +516,14 @@ function schedulePoll() {
     schedulePoll();
   }, pollDelay);
 }
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") {
+    // web dibuka lagi: langsung cek sekali, lalu lanjut berkala
+    loadMailbox(false).finally(schedulePoll);
+  } else {
+    stopPoll();
+  }
+});
+
 schedulePoll();

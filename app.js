@@ -138,7 +138,29 @@ function applyEmail(email, updateUrl = false) {
   loadMailbox();
 }
 
-async function callCatchmail(pathAndQuery, method = "GET") {
+// CatchMail: batas laju 1 permintaan / 20 detik (HTTP 429 + header Retry-After).
+const POLL_MS = 21000;
+let rateLimitUntil = 0;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function apiErrorMessage(data, status) {
+  if (data && typeof data === "object") {
+    if (typeof data.detail === "string") return data.detail; // format CatchMail: {"detail": "..."}
+    if (data.error?.message) return data.error.message;
+  }
+  return `HTTP ${status}`;
+}
+
+async function callCatchmail(pathAndQuery, method = "GET", attempt = 0) {
+  // Tunggu dulu jika sedang kena batas laju (maks 25 detik)
+  const wait = rateLimitUntil - Date.now();
+  if (wait > 0) {
+    if (wait > 25000) throw new Error(`Batas laju API, coba lagi ${Math.ceil(wait / 1000)} detik lagi`);
+    setNotice(`Menunggu batas laju API (${Math.ceil(wait / 1000)} detik)...`, "");
+    await sleep(wait);
+  }
+
+  // Proxy Vercel dulu; jika proxy tidak bisa dijangkau, coba langsung ke CatchMail
   const endpoints = [`${PROXY_API}${pathAndQuery}`, `${DIRECT_API}${pathAndQuery}`];
   let lastErr = null;
 
@@ -149,17 +171,26 @@ async function callCatchmail(pathAndQuery, method = "GET") {
         headers: { Accept: "application/json" },
         cache: "no-store"
       });
+
+      if (res.status === 429) {
+        const retryAfter = parseInt(res.headers.get("retry-after") || "", 10);
+        const secs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 20;
+        rateLimitUntil = Date.now() + secs * 1000;
+        if (attempt < 1) return callCatchmail(pathAndQuery, method, attempt + 1);
+        throw new Error(`Batas laju terlampaui, tunggu ${secs} detik`);
+      }
+
+      if (res.status === 204 || (method === "DELETE" && res.ok)) return {};
+
       const ct = res.headers.get("content-type") || "";
       const data = ct.includes("application/json")
         ? await res.json().catch(() => ({}))
         : await res.text().catch(() => "");
 
       if (!res.ok) {
-        const apiErr = typeof data === "object" && data !== null ? data.error : null;
-        throw new Error(apiErr?.message || `HTTP ${res.status}`);
-      }
-      if (res.status === 204 || method === "DELETE") {
-        return {};
+        const e = new Error(apiErrorMessage(data, res.status));
+        e.fromApi = true; // jawaban resmi dari server: jangan coba endpoint lain
+        throw e;
       }
       if (typeof data !== "object" || data === null) {
         throw new Error("Respons tidak valid");
@@ -167,13 +198,16 @@ async function callCatchmail(pathAndQuery, method = "GET") {
       return data;
     } catch (err) {
       lastErr = err;
+      if (err.fromApi || /Batas laju/.test(err.message)) break;
     }
   }
   throw lastErr || new Error("Gagal terhubung ke API");
 }
 
+let mailboxLoading = false;
 async function loadMailbox(autoOpenLatest = false) {
-  if (!currentEmail) return;
+  if (!currentEmail || mailboxLoading) return;
+  mailboxLoading = true;
   refreshBtn.disabled = true;
   latestMsgBtn.disabled = true;
   try {
@@ -182,7 +216,7 @@ async function loadMailbox(autoOpenLatest = false) {
     messages = Array.isArray(data.messages) ? data.messages : [];
     const total = data.total ?? messages.length;
     inboxMeta.textContent = `${total} pesan • ${new Date().toLocaleTimeString("id-ID")}`;
-    setOnlineStatus(true, "Online • cek otomatis tiap 6 detik");
+    setOnlineStatus(true, "Online • cek otomatis tiap 20 detik");
     setNotice("", "");
     renderList();
 
@@ -193,9 +227,15 @@ async function loadMailbox(autoOpenLatest = false) {
       setNotice("Belum ada pesan masuk di kotak masuk ini.", "err");
     }
   } catch (err) {
-    setOnlineStatus(false, "Offline / gagal cek");
-    setNotice(`Gagal memuat: ${err.message}`, "err");
+    if (/Batas laju/.test(err.message)) {
+      setOnlineStatus(true, "Online • menunggu batas laju API");
+      setNotice(err.message, "");
+    } else {
+      setOnlineStatus(false, "Offline / gagal cek");
+      setNotice(`Gagal memuat: ${err.message}`, "err");
+    }
   } finally {
+    mailboxLoading = false;
     refreshBtn.disabled = false;
     latestMsgBtn.disabled = false;
   }
@@ -444,7 +484,7 @@ timer = setInterval(() => {
   if (currentEmail && document.visibilityState === "visible") {
     loadMailbox(false);
   }
-}, 6000);
+}, POLL_MS);
 
 // Tampilkan base URL sesuai domain yang sedang dipakai di halaman dokumentasi
 const baseUrlText = document.getElementById("baseUrlText");

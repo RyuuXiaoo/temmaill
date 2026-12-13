@@ -5,20 +5,6 @@ const DOMAINS = ["xs-pedia.cyou", "xs-pedia.cv", "xs-pedia.web.id"];
 const DEFAULT_DOMAIN = DOMAINS[0];
 const STORAGE_ADDR = "pow_catchmail_addr";
 
-const FIRST_NAMES = [
-  "aruna", "bagas", "citra", "dimas", "eka", "fajar", "gita", "hendra",
-  "indah", "joko", "kirana", "lukman", "maya", "naufal", "oka", "putri",
-  "rizky", "salsa", "taufik", "ulia", "vina", "wira", "yuni", "zaki",
-  "adrian", "bima", "chandra", "deni", "elena", "felix", "galih", "hana"
-];
-
-const GOOD_WORDS = [
-  "senja", "angkasa", "samudra", "pelita", "cakrawala", "bayu", "kencana",
-  "mutiara", "lentera", "aroma", "cendana", "nirwana", "surya", "bintang",
-  "rembulan", "merpati", "anggrek", "samudera", "harmoni", "karsa", "citra",
-  "mega", "fajar", "nusa", "ruang", "padi", "kopi", "teh", "langit", "awan"
-];
-
 const navMailBtn = document.getElementById("navMailBtn");
 const navDocsBtn = document.getElementById("navDocsBtn");
 const backFromDocsBtn = document.getElementById("backFromDocsBtn");
@@ -88,20 +74,20 @@ function setOnlineStatus(ok, text) {
   statusText.textContent = text;
 }
 
-function pick(arr) {
-  return arr[Math.floor(Math.random() * arr.length)];
+// Username benar-benar acak: huruf kecil + angka, panjang 8-12 karakter, diawali huruf
+function randomUsername() {
+  const letters = "abcdefghijklmnopqrstuvwxyz";
+  const chars = letters + "0123456789";
+  const len = 8 + (randInt(5)); // 8..12
+  let out = letters[randInt(letters.length)];
+  for (let i = 1; i < len; i++) out += chars[randInt(chars.length)];
+  return out;
 }
 
-function randomUsername() {
-  const num = Math.floor(10 + Math.random() * 890);
-  const style = Math.floor(Math.random() * 3);
-  if (style === 0) {
-    return `${pick(FIRST_NAMES)}.${pick(GOOD_WORDS)}${num}`;
-  }
-  if (style === 1) {
-    return `${pick(GOOD_WORDS)}_${pick(FIRST_NAMES)}${Math.floor(1 + Math.random() * 99)}`;
-  }
-  return `${pick(FIRST_NAMES)}${pick(GOOD_WORDS)}${num}`;
+function randInt(max) {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return buf[0] % max;
 }
 
 function currentDomain() {
@@ -327,6 +313,36 @@ async function callCatchmailRaw(pathAndQuery, method, attempt) {
   }
 }
 
+// ---- Jalur cepat: ambil isi pesan lewat jalur kedua (proxy) yang batas lajunya terpisah
+// dari jalur utama (langsung ke CatchMail). Jadi isi pesan bisa diambil SEKETIKA tanpa
+// menunggu jeda 20 detik dari pengecekan daftar pesan.
+let proxyUntil = 0;
+async function fetchDetailFast(email, id) {
+  if (directBlocked() || Date.now() < proxyUntil) return null; // jalur kedua sibuk / tidak terpisah
+  const key = `${email}|${id}`;
+  if (detailCache.has(key)) return detailCache.get(key);
+  proxyUntil = Date.now() + SPACING_MS; // reservasi jatah jalur proxy
+  try {
+    const res = await fetch(`${PROXY_API}/message/${encodeURIComponent(id)}?mailbox=${encodeURIComponent(email)}`, {
+      headers: { Accept: "application/json" },
+      cache: "no-store"
+    });
+    if (res.status === 429) {
+      const ra = parseInt(res.headers.get("retry-after") || "", 10);
+      proxyUntil = Date.now() + (Number.isFinite(ra) && ra > 0 ? ra : 20) * 1000;
+      return null;
+    }
+    if (!res.ok) { proxyUntil = 0; return null; }
+    const d = await res.json();
+    if (!d || typeof d !== "object") return null;
+    saveDetail(key, d);
+    return d;
+  } catch {
+    proxyUntil = 0;
+    return null;
+  }
+}
+
 // ---- Prefetch isi pesan terbaru di latar belakang, supaya saat diklik langsung tampil
 let prefetchRunning = false;
 async function prefetchDetails() {
@@ -336,6 +352,17 @@ async function prefetchDetails() {
   try {
     const targets = messages.slice(0, 2).map((m) => m.id).filter((id) => !detailCache.has(`${email}|${id}`));
     for (const id of targets) {
+      if (email !== currentEmail) return;
+      const fast = await fetchDetailFast(email, id);
+      if (fast) {
+        if (selectedId === id && detailLoading && email === currentEmail) {
+          detailLoading = false;
+          selectedDetail = fast;
+          bodyMode = fast?.body?.html ? "html" : "text";
+          renderDetail();
+        }
+        continue;
+      }
       while (Date.now() < lastReqAt + SPACING_MS || cooldownLeftMs() > 0) {
         if (userBusy > 0 || email !== currentEmail) return;
         await sleep(500);
@@ -380,6 +407,16 @@ async function loadMailbox(autoOpenLatest = false, manual = false) {
     if (email !== currentEmail) return;
 
     const fresh = Array.isArray(data.messages) ? data.messages : [];
+    const knownIds = new Set(messages.map((m) => m.id));
+    const newCount = fresh.filter((m) => !knownIds.has(m.id)).length;
+
+    // Pesan baru: ambil isi pesan terbarunya DULU (jalur cepat, maks 7 detik) baru ditampilkan,
+    // supaya saat diklik langsung terbuka tanpa loading.
+    if (fresh.length && !detailCache.has(`${email}|${fresh[0].id}`)) {
+      await Promise.race([fetchDetailFast(email, fresh[0].id), sleep(7000)]);
+      if (email !== currentEmail) return;
+    }
+
     const changed = fresh.map((m) => m.id).join("|") !== messages.map((m) => m.id).join("|");
     messages = fresh;
     saveList(email, fresh);
@@ -389,6 +426,9 @@ async function loadMailbox(autoOpenLatest = false, manual = false) {
     setOnlineStatus(true, "Online");
     if (!noticeText.textContent.startsWith("⏳")) setNotice("", "");
     if (changed) renderList();
+    if (newCount > 0 && knownIds.size > 0) {
+      setNotice(`📩 ${newCount} pesan baru masuk!`, "ok");
+    }
 
     if (autoOpenLatest && messages.length > 0) {
       await openDetail(messages[0].id);
@@ -512,7 +552,7 @@ async function openDetail(id) {
   userBusy++;
   try {
     const q = `/message/${encodeURIComponent(id)}?mailbox=${encodeURIComponent(currentEmail)}`;
-    const d = await callCatchmail(q, "GET");
+    const d = (await fetchDetailFast(currentEmail, id)) || (await callCatchmail(q, "GET"));
     saveDetail(key, d);
     if (selectedId !== id) return; // user sudah pindah ke pesan lain
     detailLoading = false;

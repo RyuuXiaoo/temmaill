@@ -153,6 +153,24 @@ let online = true;
 let userBusy = 0;           // >0 = ada aksi user; prefetch latar belakang mengalah
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// ---- Hitung mundur batas laju tetap jalan walau halaman di-refresh (disimpan di localStorage)
+const LS_RL = "xsmail_rl_v1";
+(function restoreRateState() {
+  try {
+    const st = JSON.parse(localStorage.getItem(LS_RL) || "{}");
+    const now = Date.now();
+    if (st.rateLimitUntil > now && st.rateLimitUntil - now <= 120000) rateLimitUntil = st.rateLimitUntil;
+    if (st.lastReqAt > now - 120000 && st.lastReqAt <= now) lastReqAt = st.lastReqAt;
+    if (st.nextPollAt > now && st.nextPollAt - now <= POLL_MS) nextPollAt = st.nextPollAt;
+  } catch {}
+})();
+function persistRateState() {
+  try { localStorage.setItem(LS_RL, JSON.stringify({ rateLimitUntil, lastReqAt, nextPollAt })); } catch {}
+}
+setInterval(persistRateState, 500);
+window.addEventListener("pagehide", persistRateState);
+document.addEventListener("visibilitychange", persistRateState);
+
 // ---- Penyimpanan lokal: pesan yang sudah pernah dimuat tampil instan
 const LS_LIST = "xsmail_list_v1";
 const LS_DETAIL = "xsmail_detail_v1";
@@ -280,6 +298,8 @@ async function callCatchmailRaw(pathAndQuery, method, attempt, proxyExtra = "") 
     for (const url of endpoints) {
       try {
         lastReqAt = Date.now();
+        rateLimitUntil = Math.max(rateLimitUntil, lastReqAt + POLL_MS);
+        persistRateState();
         const isDirect = url.startsWith(DIRECT_API);
         const ac = new AbortController();
         const to = setTimeout(() => ac.abort(), isDirect ? 6000 : 25000);
@@ -293,7 +313,7 @@ async function callCatchmailRaw(pathAndQuery, method, attempt, proxyExtra = "") 
         if (res.status === 429) {
           const retryAfter = parseInt(res.headers.get("retry-after") || "", 10);
           const secs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 20;
-          rateLimitUntil = Date.now() + secs * 1000;
+          rateLimitUntil = Math.max(rateLimitUntil, Date.now() + secs * 1000);
           if (attempt < 2) return await callCatchmailRaw(pathAndQuery, method, attempt + 1, proxyExtra);
           throw new Error(`Batas laju terlampaui, tunggu ${secs} detik`);
         }
@@ -432,7 +452,7 @@ async function loadMailbox(autoOpenLatest = false, manual = false) {
       delete data.latest;
     }
 
-    const fresh = Array.isArray(data.messages) ? data.messages : [];
+    const fresh = (Array.isArray(data.messages) ? data.messages : []).filter((m) => !isPendingDelete(email, m.id));
     const knownIds = new Set(messages.map((m) => m.id));
     const newCount = fresh.filter((m) => !knownIds.has(m.id)).length;
 
@@ -718,26 +738,52 @@ function closeDetail() {
   renderList();
 }
 
-async function deleteMessage() {
+// Hapus: tampilan langsung hilang, penghapusan di CatchMail diproses di latar belakang (antre)
+const LS_DEL = "xsmail_pending_del_v1";
+let pendingDeletes = lsGet(LS_DEL, []);
+let deleteWorkerRunning = false;
+const isPendingDelete = (email, id) => pendingDeletes.some((d) => d.email === email && d.id === id);
+
+async function processDeletes() {
+  if (deleteWorkerRunning) return;
+  deleteWorkerRunning = true;
+  try {
+    while (pendingDeletes.length) {
+      const item = pendingDeletes[0];
+      try {
+        const q = `/message/${encodeURIComponent(item.id)}?mailbox=${encodeURIComponent(item.email)}`;
+        await callCatchmail(q, "DELETE");
+        pendingDeletes.shift();
+      } catch (err) {
+        item.tries = (item.tries || 0) + 1;
+        if (/tidak ditemukan|not found|404/i.test(err.message) || item.tries >= 5) {
+          pendingDeletes.shift();
+        } else {
+          lsSet(LS_DEL, pendingDeletes);
+          await sleep(3000);
+          continue;
+        }
+      }
+      lsSet(LS_DEL, pendingDeletes);
+    }
+  } finally {
+    deleteWorkerRunning = false;
+  }
+}
+
+function deleteMessage() {
   if (!selectedId || !currentEmail) return;
   const id = selectedId;
-  deleteBtn.disabled = true;
-  userBusy++;
-  try {
-    const q = `/message/${encodeURIComponent(id)}?mailbox=${encodeURIComponent(currentEmail)}`;
-    await callCatchmail(q, "DELETE");
-    dropDetail(detailKey(id));
-    messages = messages.filter((m) => m.id !== id);
-    saveList(currentEmail, messages);
-    inboxMeta.textContent = `${messages.length} pesan • ${new Date().toLocaleTimeString("id-ID")}`;
-    closeDetail();
-    setNotice("Pesan dihapus.", "ok");
-  } catch (err) {
-    setNotice(`Gagal hapus: ${err.message}`, "err");
-  } finally {
-    userBusy--;
-    deleteBtn.disabled = false;
-  }
+  const email = currentEmail;
+  pendingDeletes.push({ email, id, tries: 0 });
+  lsSet(LS_DEL, pendingDeletes);
+  dropDetail(detailKey(id));
+  messages = messages.filter((m) => m.id !== id);
+  saveList(email, messages);
+  inboxMeta.textContent = `${messages.length} pesan • ${new Date().toLocaleTimeString("id-ID")}`;
+  closeDetail();
+  setNotice("Pesan dihapus.", "ok");
+  processDeletes();
 }
 
 function escapeHtml(s) {
@@ -912,6 +958,8 @@ timer = setInterval(() => {
     loadMailbox(false);
   }
 }, 1000);
+
+if (pendingDeletes.length) processDeletes();
 
 // Tampilkan base URL sesuai domain yang sedang dipakai di halaman dokumentasi
 const baseUrlText = document.getElementById("baseUrlText");

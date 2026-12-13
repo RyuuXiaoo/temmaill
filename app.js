@@ -220,12 +220,13 @@ function renderCountdown() {
   const secs = Math.ceil(left / 1000);
   const userWaiting = detailLoading || userBusy > 0;
   if (left > 0 && userWaiting) {
-    setNotice("⏳ Memuat isi pesan...", "");
+    setNotice(`⏳ Menunggu giliran API CatchMail, ${secs} detik...`, "");
   } else if (noticeText.textContent.startsWith("⏳")) {
     setNotice("", "");
   }
   if (detailLoading && !selectedDetail) {
-    const txt = "Memuat isi pesan...";
+    const wait = Math.max(left, lastReqAt + SPACING_MS - Date.now());
+    const txt = wait > 0 ? `Isi pesan tampil otomatis dalam ${Math.ceil(wait / 1000)} detik...` : "Mengambil isi pesan...";
     let pre = detailBodyWrap.querySelector(".msg-text-pre[data-loading]");
     if (!pre) {
       detailBodyWrap.innerHTML = `<pre class="msg-text-pre" data-loading="1"></pre>`;
@@ -440,17 +441,6 @@ async function loadMailbox(autoOpenLatest = false, manual = false) {
     if (fresh.length && !detailCache.has(`${email}|${fresh[0].id}`)) {
       await Promise.race([fetchDetailFast(email, fresh[0].id), sleep(7000)]);
       if (email !== currentEmail) return;
-      // Masih belum ada? Tunggu sampai isi pesan benar-benar terambil (termasuk antrean batas laju)
-      // SEBELUM pesan ditampilkan, jadi saat notifikasi diklik isinya langsung muncul.
-      const latestId = fresh[0].id;
-      const isNew = !knownIds.has(latestId);
-      if (!detailCache.has(`${email}|${latestId}`) && (isNew || autoOpenLatest)) {
-        try {
-          const d = await callCatchmail(`/message/${encodeURIComponent(latestId)}?mailbox=${encodeURIComponent(email)}`, "GET");
-          saveDetail(`${email}|${latestId}`, d);
-        } catch {}
-        if (email !== currentEmail) return;
-      }
     }
 
     const changed = fresh.map((m) => m.id).join("|") !== messages.map((m) => m.id).join("|");

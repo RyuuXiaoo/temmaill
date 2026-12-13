@@ -3,6 +3,8 @@ const PROXY_API = "/api/catchmail"; // relative: selalu same-origin, jalan di do
 const DIRECT_API = "https://api.catchmail.io/api/v1";
 const DOMAINS = ["xs-pedia.cyou", "xs-pedia.cv", "xs-pedia.web.id"];
 const DEFAULT_DOMAIN = DOMAINS[0];
+const POLL_BASE_MS = 10000;
+const POLL_MAX_MS = 60000;
 const STORAGE_ADDR = "pow_catchmail_addr";
 
 const FIRST_NAMES = [
@@ -162,13 +164,22 @@ async function callCatchmail(pathAndQuery, method = "GET") {
   const errors = [];
 
   for (const url of endpoints) {
-    // coba tiap endpoint maks 2x (jaringan seluler kadang putus sesaat)
+    const label = url.startsWith("/") ? "proxy" : "direct";
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const res = await fetchWithTimeout(url, {
           method,
           headers: { Accept: "application/json" }
         });
+
+        if (res.status === 429) {
+          const ra = parseInt(res.headers.get("retry-after") || "", 10);
+          const e = new Error("Terlalu banyak permintaan (429), mencoba lagi otomatis...");
+          e.rateLimited = true;
+          e.retryAfter = Number.isFinite(ra) ? ra : 0;
+          throw e;
+        }
+
         const ct = res.headers.get("content-type") || "";
         const data = ct.includes("application/json")
           ? await res.json().catch(() => ({}))
@@ -176,7 +187,9 @@ async function callCatchmail(pathAndQuery, method = "GET") {
 
         if (!res.ok) {
           const apiErr = typeof data === "object" && data !== null ? data.error : null;
-          throw new Error(apiErr?.message || `HTTP ${res.status}`);
+          const e = new Error(apiErr?.message || `HTTP ${res.status}`);
+          e.httpStatus = res.status;
+          throw e;
         }
         if (res.status === 204 || method === "DELETE") {
           return {};
@@ -186,10 +199,14 @@ async function callCatchmail(pathAndQuery, method = "GET") {
         }
         return data;
       } catch (err) {
-        const label = url.startsWith("/") ? "proxy" : "direct";
+        // Rate limit: langsung berhenti, jangan menambah beban ke API
+        if (err.rateLimited) throw err;
         const msg = err.name === "AbortError" ? "timeout" : err.message;
-        errors[errors.length] = `${label}: ${msg}`;
-        // HTTP error dari server (bukan gangguan jaringan) tidak perlu diulang
+        errors.push(`${label}: ${msg}`);
+        // Error HTTP 4xx dari server: jangan diulang / jangan fallback
+        if (err.httpStatus && err.httpStatus >= 400 && err.httpStatus < 500) {
+          throw new Error(errors.join(" | "));
+        }
         if (!/Failed to fetch|NetworkError|Load failed|timeout/i.test(msg)) break;
         await new Promise((r) => setTimeout(r, 500));
       }
@@ -198,8 +215,12 @@ async function callCatchmail(pathAndQuery, method = "GET") {
   throw new Error(errors.slice(-3).join(" | ") || "Gagal terhubung ke API");
 }
 
+let loadingMailbox = false;
+let pollDelay = POLL_BASE_MS;
+
 async function loadMailbox(autoOpenLatest = false) {
-  if (!currentEmail) return;
+  if (!currentEmail || loadingMailbox) return;
+  loadingMailbox = true;
   refreshBtn.disabled = true;
   latestMsgBtn.disabled = true;
   try {
@@ -208,7 +229,8 @@ async function loadMailbox(autoOpenLatest = false) {
     messages = Array.isArray(data.messages) ? data.messages : [];
     const total = data.total ?? messages.length;
     inboxMeta.textContent = `${total} pesan • ${new Date().toLocaleTimeString("id-ID")}`;
-    setOnlineStatus(true, "Online • cek otomatis tiap 6 detik");
+    pollDelay = POLL_BASE_MS;
+    setOnlineStatus(true, `Online • cek otomatis tiap ${POLL_BASE_MS / 1000} detik`);
     setNotice("", "");
     renderList();
 
@@ -219,9 +241,17 @@ async function loadMailbox(autoOpenLatest = false) {
       setNotice("Belum ada pesan masuk di kotak masuk ini.", "err");
     }
   } catch (err) {
-    setOnlineStatus(false, "Offline / gagal cek");
-    setNotice(`Gagal memuat: ${err.message}`, "err");
+    if (err.rateLimited) {
+      pollDelay = Math.min(Math.max(err.retryAfter * 1000, pollDelay * 2), POLL_MAX_MS);
+      setOnlineStatus(false, `Dibatasi server • coba lagi ${Math.round(pollDelay / 1000)} detik`);
+      setNotice("Server membatasi permintaan (429). Menunggu lalu mencoba lagi otomatis.", "err");
+    } else {
+      pollDelay = Math.min(pollDelay * 2, POLL_MAX_MS);
+      setOnlineStatus(false, "Offline / gagal cek");
+      setNotice(`Gagal memuat: ${err.message}`, "err");
+    }
   } finally {
+    loadingMailbox = false;
     refreshBtn.disabled = false;
     latestMsgBtn.disabled = false;
   }
@@ -470,8 +500,12 @@ if (urlEmail) {
   applyEmail(`${randomUsername()}@${selectedDomain()}`, false);
 }
 
-timer = setInterval(() => {
-  if (currentEmail && document.visibilityState === "visible") {
-    loadMailbox(false);
-  }
-}, 6000);
+function schedulePoll() {
+  timer = setTimeout(async () => {
+    if (currentEmail && document.visibilityState === "visible") {
+      await loadMailbox(false);
+    }
+    schedulePoll();
+  }, pollDelay);
+}
+schedulePoll();

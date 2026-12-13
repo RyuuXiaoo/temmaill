@@ -224,7 +224,7 @@ function updateRefreshLabel() {
   refreshBtn.textContent = mailboxLoading ? "MEMERIKSA..." : cd > 0 ? `REFRESH (${cd})` : "REFRESH";
 }
 
-// Tampilan hitung mundur real-time (notice + panel detail)
+// Tampilan status batas laju tanpa menahan isi pesan dengan hitung mundur
 function renderCountdown() {
   const left = cooldownLeftMs();
   const secs = Math.ceil(left / 1000);
@@ -233,18 +233,8 @@ function renderCountdown() {
   } else if (noticeText.textContent.startsWith("⏳")) {
     setNotice("", "");
   }
-  if (detailLoading) {
-    if (left > 0) {
-      const pct = cooldownTotal ? Math.min(100, ((cooldownTotal - left) / cooldownTotal) * 100) : 0;
-      detailBodyWrap.innerHTML = `
-        <div class="cooldown-box">
-          <div class="cooldown-num">${secs}</div>
-          <div class="cooldown-label">detik lagi, pesan akan tampil otomatis</div>
-          <div class="cooldown-bar"><span style="width:${pct}%"></span></div>
-        </div>`;
-    } else if (!detailBodyWrap.querySelector(".msg-text-pre")) {
-      detailBodyWrap.innerHTML = `<pre class="msg-text-pre">Memuat konten...</pre>`;
-    }
+  if (detailLoading && !detailBodyWrap.querySelector(".msg-text-pre") && !detailBodyWrap.querySelector(".msg-iframe")) {
+    detailBodyWrap.innerHTML = `<pre class="msg-text-pre">Memuat konten...</pre>`;
   }
   updateRefreshLabel();
 }
@@ -769,22 +759,29 @@ const confirmCancelBtn = document.getElementById("confirmCancelBtn");
 
 function confirmComic() {
   return new Promise((resolve) => {
+    // Pastikan modal berada langsung di body agar tidak terpengaruh posisi parent/scroll
+    if (confirmModal.parentElement !== document.body) {
+      document.body.appendChild(confirmModal);
+    }
     confirmModal.classList.remove("hidden");
-    void confirmModal.offsetWidth; // paksa reflow supaya animasi jalan
     confirmModal.classList.add("show");
+    confirmModal.scrollTop = 0;
     confirmCancelBtn.focus();
 
+    let settled = false;
     const finish = (result) => {
+      if (settled) return;
+      settled = true;
       confirmModal.classList.remove("show");
-      setTimeout(() => confirmModal.classList.add("hidden"), 220);
+      confirmModal.classList.add("hidden");
       confirmOkBtn.removeEventListener("click", onOk);
       confirmCancelBtn.removeEventListener("click", onCancel);
       confirmModal.removeEventListener("click", onOverlay);
       document.removeEventListener("keydown", onKey);
       resolve(result);
     };
-    const onOk = () => finish(true);
-    const onCancel = () => finish(false);
+    const onOk = (e) => { e.stopPropagation(); finish(true); };
+    const onCancel = (e) => { e.stopPropagation(); finish(false); };
     const onOverlay = (e) => { if (e.target === confirmModal) finish(false); };
     const onKey = (e) => { if (e.key === "Escape") finish(false); };
 

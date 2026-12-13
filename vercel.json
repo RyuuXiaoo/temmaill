@@ -1,12 +1,11 @@
 {
-  "rewrites": [
+  "headers": [
     {
-      "source": "/api/catchmail/(.*)",
-      "destination": "/api/catchmail"
-    },
-    {
-      "source": "/((?!api/).*)",
-      "destination": "/index.html"
+      "source": "/(.*)\\.(css|js)",
+      "headers": [{ "key": "Cache-Control", "value": "no-cache, must-revalidate" }]
     }
+  ],
+  "rewrites": [
+    { "source": "/((?!api/|.*\\.[a-zA-Z0-9]+$).*)", "destination": "/index.html" }
   ]
 }

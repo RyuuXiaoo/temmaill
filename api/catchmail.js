@@ -47,6 +47,29 @@ function normalizeJson(subPath, query, text) {
   return JSON.stringify(data);
 }
 
+// Ambil isi pesan terbaru (yang belum ada di cache klien) dalam SATU panggilan,
+// supaya klien tidak perlu menunggu jeda batas laju untuk request kedua.
+async function attachLatest(body, cachedIds, address) {
+  try {
+    const data = JSON.parse(body);
+    const first = Array.isArray(data.messages) ? data.messages.find((m) => m && !cachedIds.has(String(m.id))) : null;
+    if (!first || !address) return body;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4000);
+    const r = await fetch(`${TARGET_BASE}/message/${encodeURIComponent(first.id)}?mailbox=${encodeURIComponent(address)}`, {
+      headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0 (compatible; XSPediaMail/1.0)" },
+      signal: ctrl.signal
+    });
+    clearTimeout(timer);
+    if (!r.ok) return body; // kena batas laju / gagal: klien akan mengambil sendiri
+    const detail = JSON.parse(normalizeJson(`/message/${first.id}`, new URLSearchParams(), await r.text()));
+    data.latest = detail;
+    return JSON.stringify(data);
+  } catch {
+    return body;
+  }
+}
+
 export default async function handler(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET, DELETE, OPTIONS");
@@ -64,6 +87,11 @@ export default async function handler(req, res) {
     if (!ALLOWED.test(subPath)) return sendError(res, 404, "Endpoint tidak ditemukan");
 
     incoming.searchParams.delete("path"); // parameter internal rewrite
+    // Opsional (hanya dari web ini): sertakan isi pesan terbaru yang belum ada di cache klien
+    const withLatest = subPath === "/mailbox" && incoming.searchParams.get("with_latest") === "1";
+    const cachedIds = new Set((incoming.searchParams.get("cached") || "").split(",").filter(Boolean));
+    incoming.searchParams.delete("with_latest");
+    incoming.searchParams.delete("cached");
     const qs = incoming.searchParams.toString();
     const targetUrl = `${TARGET_BASE}${subPath}${qs ? `?${qs}` : ""}`;
 
@@ -93,7 +121,10 @@ export default async function handler(req, res) {
 
     if (ct.includes("application/json")) {
       const text = await upstream.text();
-      return res.send(upstream.ok ? normalizeJson(subPath, incoming.searchParams, text) : text);
+      if (!upstream.ok) return res.send(text);
+      let body = normalizeJson(subPath, incoming.searchParams, text);
+      if (withLatest) body = await attachLatest(body, cachedIds, incoming.searchParams.get("address"));
+      return res.send(body);
     }
     // lampiran / biner: teruskan apa adanya
     return res.send(Buffer.from(await upstream.arrayBuffer()));

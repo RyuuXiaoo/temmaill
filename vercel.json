@@ -1,11 +1,27 @@
 {
+  "cleanUrls": true,
+  "headers": [
+    {
+      "source": "/(.*)\\.(css|js)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, must-revalidate"
+        }
+      ]
+    }
+  ],
   "rewrites": [
     {
-      "source": "/api/catchmail/(.*)",
-      "destination": "/api/catchmail"
+      "source": "/api/v1/:path*",
+      "destination": "/api/catchmail?path=:path*"
     },
     {
-      "source": "/((?!api/).*)",
+      "source": "/api/catchmail/:path+",
+      "destination": "/api/catchmail?path=:path*"
+    },
+    {
+      "source": "/((?!api/|.*\\.[a-zA-Z0-9]+$).*)",
       "destination": "/index.html"
     }
   ]

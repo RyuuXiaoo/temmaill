@@ -441,6 +441,18 @@ async function loadMailbox(autoOpenLatest = false, manual = false) {
     if (fresh.length && !detailCache.has(`${email}|${fresh[0].id}`)) {
       await Promise.race([fetchDetailFast(email, fresh[0].id), sleep(7000)]);
       if (email !== currentEmail) return;
+      // Masih belum ada? Tunggu (dan ulangi bila perlu) sampai isi pesan benar-benar terambil
+      // SEBELUM pesan ditampilkan di kotak masuk, jadi saat diklik isinya langsung muncul.
+      const latestId = fresh[0].id;
+      for (let t = 0; t < 4 && !detailCache.has(`${email}|${latestId}`); t++) {
+        try {
+          const d = await callCatchmail(`/message/${encodeURIComponent(latestId)}?mailbox=${encodeURIComponent(email)}`, "GET");
+          saveDetail(`${email}|${latestId}`, d);
+        } catch {
+          await sleep(1500);
+        }
+        if (email !== currentEmail) return;
+      }
     }
 
     const changed = fresh.map((m) => m.id).join("|") !== messages.map((m) => m.id).join("|");

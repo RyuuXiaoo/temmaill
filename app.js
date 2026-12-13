@@ -1,5 +1,5 @@
-const BASE_URL = "https://generator.xs-pedia.cyou";
-const PROXY_API = `${BASE_URL}/api/catchmail`;
+const BASE_URL = window.location.origin;
+const PROXY_API = "/api/catchmail"; // relatif: selalu ke domain yang sama (tanpa CORS)
 const DIRECT_API = "https://api.catchmail.io/api/v1";
 const CUSTOM_DOMAIN = "xs-pedia.cyou";
 const STORAGE_ADDR = "pow_catchmail_addr";
@@ -146,7 +146,8 @@ async function callCatchmail(pathAndQuery, method = "GET") {
     try {
       const res = await fetch(url, {
         method,
-        headers: { Accept: "application/json" }
+        headers: { Accept: "application/json" },
+        cache: "no-store"
       });
       const ct = res.headers.get("content-type") || "";
       const data = ct.includes("application/json")
@@ -444,3 +445,7 @@ timer = setInterval(() => {
     loadMailbox(false);
   }
 }, 6000);
+
+// Tampilkan base URL sesuai domain yang sedang dipakai di halaman dokumentasi
+const baseUrlText = document.getElementById("baseUrlText");
+if (baseUrlText) baseUrlText.textContent = window.location.origin;

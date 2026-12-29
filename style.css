@@ -741,3 +741,28 @@ body {
 .docs-code.hidden {
   display: none;
 }
+
+/* ===== Kotak masuk stabil + responsif ===== */
+.message-list { display: flex; flex-direction: column; gap: 10px; }
+.inbox-box { min-width: 0; min-height: 420px; scroll-margin-top: 10px; }
+.message-list .msg-row { display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 12px; min-height: 68px; cursor: pointer; }
+.msg-avatar { flex: 0 0 40px; height: 40px; display: grid; place-items: center; border: 3px solid var(--ink); border-radius: 50%; background: var(--purple); font-weight: 700; }
+.msg-main { flex: 1; min-width: 0; display: block; }
+.msg-main .msg-row-top { display: flex; justify-content: space-between; gap: 8px; }
+.msg-main .msg-row-sender, .msg-main .msg-row-subject { display: block; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msg-row-time { white-space: nowrap; }
+.otp-chip { flex: 0 0 auto; font: 700 15px "Space Grotesk", monospace; letter-spacing: 2px; padding: 6px 10px; color: var(--ink); background: var(--yellow-btn); border: 3px dashed var(--ink); border-radius: 999px; cursor: pointer; }
+.inbox-box.reading .message-list { display: none; }
+.detail-panel { min-width: 0; }
+.msg-iframe { display: block; width: 100%; height: 65vh; min-height: 360px; }
+.gmail-header, .gmail-meta-line { overflow-wrap: anywhere; flex-wrap: wrap; }
+@media (max-width: 420px) {
+  .msg-avatar { display: none; }
+  .otp-chip { font-size: 13px; letter-spacing: 1px; padding: 5px 7px; }
+}
+@media (min-width: 900px) {
+  .page-wrap { max-width: 1120px; }
+  #mailboxView:not(.hidden) { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 24px; align-items: start; }
+  #mailboxView > .comic-card { margin: 0; }
+  #mailboxView .generator-box { position: sticky; top: 16px; }
+}

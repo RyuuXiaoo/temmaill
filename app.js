@@ -357,6 +357,7 @@ async function prefetchDetails() {
     }
   } finally {
     prefetchRunning = false;
+    if (email === currentEmail && !selectedId && messages.length) renderList();
   }
 }
 
@@ -453,65 +454,66 @@ async function loadMailbox(autoOpenLatest = false, manual = false) {
   }
 }
 
+// Ambil kode OTP untuk ditampilkan di daftar pesan
+function findOtp(m) {
+  if (m.code) return String(m.code);
+  const d = detailCache.get(detailKey(m.id));
+  const html = (d?.body?.html || "").replace(/<(style|script)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>|&nbsp;/g, " ");
+  const text = `${m.subject || ""} ${d?.body?.text || ""} ${html}`.replace(/\s+/g, " ");
+  const hit = text.match(/(?:otp|kode|code|verif)\D{0,120}?(?<!\d)(\d(?: ?\d){3,7})(?!\d)/i);
+  return hit ? hit[1].replace(/ /g, "") : "";
+}
+
+const inboxBox = document.querySelector(".inbox-box");
+
 function renderList() {
   renderDocsLive();
+  if (selectedId && !messages.some((m) => m.id === selectedId)) {
+    selectedId = null; selectedDetail = null; detailLoading = false;
+  }
+  inboxBox.classList.toggle("reading", !!selectedId);
+  detailPanel.classList.toggle("hidden", !selectedId);
   if (!messages.length) {
     messageListEl.innerHTML = `
       <div class="waiting-state">
         <div class="spinner-ring" aria-hidden="true"></div>
         <div class="waiting-bubble">Menunggu pesan masuk..</div>
-      </div>
-    `;
-    detailPanel.classList.add("hidden");
+      </div>`;
     return;
   }
 
-  messageListEl.innerHTML = messages
-    .map((m) => {
-      const activeClass = m.id === selectedId ? "selected" : "";
-      const timeStr = m.date
-        ? new Date(m.date).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })
-        : "";
-      return `
-        <div class="msg-row ${activeClass}" data-id="${escapeAttr(m.id)}">
-          <div class="msg-row-top">
-            <span class="msg-row-sender">${escapeHtml(m.from || "(Tanpa Pengirim)")}</span>
-            <span class="msg-row-time">${escapeHtml(timeStr)}</span>
-          </div>
-          <div class="msg-row-subject">${escapeHtml(m.subject || "(Tanpa Subjek)")}</div>
-          <div class="msg-row-id">ID: <code data-copy-id="${escapeAttr(m.id)}" title="Ketuk untuk menyalin ID">${escapeHtml(m.id)}</code></div>
-        </div>
-      `;
-    })
-    .join("");
+  messageListEl.innerHTML = messages.map((m) => {
+    const from = m.from || "(Tanpa Pengirim)";
+    const name = from.replace(/\s*<.*>$/, "") || from;
+    const date = m.date ? new Date(m.date) : null;
+    const time = !date ? "" : date.toDateString() === new Date().toDateString()
+      ? date.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })
+      : date.toLocaleDateString("id-ID", { day: "numeric", month: "short" });
+    const otp = findOtp(m);
+    return `
+      <div class="msg-row" data-id="${escapeAttr(m.id)}" role="button" tabindex="0">
+        <span class="msg-avatar">${escapeHtml(name.charAt(0).toUpperCase())}</span>
+        <span class="msg-main">
+          <span class="msg-row-top">
+            <span class="msg-row-sender">${escapeHtml(name)}</span>
+            <span class="msg-row-time">${escapeHtml(time)}</span>
+          </span>
+          <span class="msg-row-subject">${escapeHtml(m.subject || "(Tanpa Subjek)")}</span>
+        </span>
+        ${otp ? `<button type="button" class="otp-chip" data-otp="${escapeAttr(otp)}" title="Salin kode">${escapeHtml(otp)}</button>` : ""}
+      </div>`;
+  }).join("");
 
-  messageListEl.querySelectorAll("[data-copy-id]").forEach((el) => {
+  messageListEl.querySelectorAll("[data-otp]").forEach((el) => {
     el.addEventListener("click", (e) => {
-      e.stopPropagation(); // jangan buka/tutup pesan saat menyalin ID
-      copyText(el.getAttribute("data-copy-id"), "ID pesan");
+      e.stopPropagation();
+      copyText(el.dataset.otp, "Kode OTP");
     });
   });
-
   messageListEl.querySelectorAll(".msg-row").forEach((row) => {
-    row.addEventListener("click", () => {
-      const id = row.getAttribute("data-id");
-      if (!id) return;
-      if (id === selectedId) closeDetail(); // klik lagi = tutup dropdown
-      else openDetail(id);
-    });
+    row.addEventListener("click", () => openDetail(row.dataset.id));
+    row.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === row) openDetail(row.dataset.id); });
   });
-
-  // Dropdown isi pesan muncul tepat di bawah pesan yang diklik
-  const row = selectedId
-    ? [...messageListEl.querySelectorAll(".msg-row")].find((r) => r.getAttribute("data-id") === selectedId)
-    : null;
-  if (row) {
-    row.after(detailPanel);
-    detailPanel.classList.remove("hidden");
-  } else {
-    if (selectedId) { selectedId = null; selectedDetail = null; detailLoading = false; }
-    detailPanel.classList.add("hidden");
-  }
 }
 
 async function openDetail(id) {
@@ -612,8 +614,7 @@ function renderDocsLive() {
 
 function scrollToSelected() {
   requestAnimationFrame(() => {
-    const row = messageListEl.querySelector(".msg-row.selected");
-    if (row) row.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (inboxBox.getBoundingClientRect().top < 0 || window.innerWidth < 900) inboxBox.scrollIntoView({ block: "start" });
   });
 }
 

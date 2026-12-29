@@ -1,6 +1,5 @@
 const BASE_URL = window.location.origin;
-const PROXY_API = "/api/catchmail"; // relatif: selalu ke domain yang sama (tanpa CORS)
-const DIRECT_API = "https://api.catchmail.io/api/v1";
+const PROXY_API = "/api/v1"; // relatif: selalu ke domain yang sama (tanpa CORS)
 const DOMAINS = ["xs-pedia.cyou", "xs-pedia.cv", "xs-pedia.web.id"];
 const DEFAULT_DOMAIN = DOMAINS[0];
 const STORAGE_ADDR = "pow_catchmail_addr";
@@ -141,9 +140,9 @@ function applyEmail(email, updateUrl = false) {
   loadMailbox();
 }
 
-// CatchMail: batas laju 1 permintaan / 20 detik (HTTP 429 + header Retry-After).
-const POLL_MS = 20000;      // jeda cek otomatis: 20 detik (sesuai batas laju CatchMail)
-const SPACING_MS = 20200;   // jarak aman antar request untuk prefetch di latar belakang
+// Jika kena batas laju (HTTP 429), tunggu sesuai header Retry-After.
+const POLL_MS = 5000;       // cek pesan masuk otomatis tiap 5 detik
+const SPACING_MS = 1100;    // jarak aman antar request untuk prefetch di latar belakang
 let rateLimitUntil = 0;     // kapan boleh request lagi (setelah kena 429)
 let cooldownTotal = 0;
 let lastReqAt = 0;
@@ -238,7 +237,7 @@ function renderCountdown() {
   const secs = Math.ceil(left / 1000);
   const userWaiting = detailLoading || userBusy > 0;
   if (left > 0 && userWaiting) {
-    setNotice(`⏳ Menunggu giliran API CatchMail, ${secs} detik...`, "");
+    setNotice(`⏳ Menunggu giliran server email, ${secs} detik...`, "");
   } else if (noticeText.textContent.startsWith("⏳")) {
     setNotice("", "");
   }
@@ -275,106 +274,44 @@ function callCatchmail(pathAndQuery, method = "GET", proxyExtra = "") {
   return result;
 }
 
-// Jalur langsung dianggap diblokir hanya 3 menit (bukan seterusnya), lalu dicoba lagi
-const directBlocked = () => {
-  const t = parseInt(sessionStorage.getItem("xsmail_direct_blocked") || "0", 10);
-  return t > 0 && Date.now() - t < 180000;
-};
-
-async function callCatchmailRaw(pathAndQuery, method, attempt, proxyExtra = "") {
+async function callCatchmailRaw(pathAndQuery, method, attempt) {
   if (cooldownLeftMs() > 25000) {
     throw new Error(`Batas laju API, coba lagi ${Math.ceil(cooldownLeftMs() / 1000)} detik lagi`);
   }
   await waitCooldown();
-
-  // Langsung ke CatchMail dari browser (jatah batas laju per pengguna).
-  // Kalau diblokir CORS, otomatis pindah ke proxy Vercel dan diingat selama sesi.
-  const endpoints = directBlocked()
-    ? [`${PROXY_API}${pathAndQuery}${proxyExtra}`]
-    : [`${DIRECT_API}${pathAndQuery}`, `${PROXY_API}${pathAndQuery}${proxyExtra}`];
-  let lastErr = null;
-
   try {
-    for (const url of endpoints) {
-      try {
-        lastReqAt = Date.now();
-        rateLimitUntil = Math.max(rateLimitUntil, lastReqAt + POLL_MS);
-        persistRateState();
-        const isDirect = url.startsWith(DIRECT_API);
-        const ac = new AbortController();
-        const to = setTimeout(() => ac.abort(), isDirect ? 6000 : 25000);
-        let res;
-        try {
-          res = await fetch(url, { method, headers: { Accept: "application/json" }, cache: "no-store", signal: ac.signal });
-        } finally {
-          clearTimeout(to);
-        }
-
-        if (res.status === 429) {
-          const retryAfter = parseInt(res.headers.get("retry-after") || "", 10);
-          const secs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 20;
-          rateLimitUntil = Math.max(rateLimitUntil, Date.now() + secs * 1000);
-          if (attempt < 2) return await callCatchmailRaw(pathAndQuery, method, attempt + 1, proxyExtra);
-          throw new Error(`Batas laju terlampaui, tunggu ${secs} detik`);
-        }
-
-        if (res.status === 204 || (method === "DELETE" && res.ok)) return {};
-
-        const ct = res.headers.get("content-type") || "";
-        const data = ct.includes("application/json")
-          ? await res.json().catch(() => ({}))
-          : await res.text().catch(() => "");
-
-        if (!res.ok) {
-          const e = new Error(apiErrorMessage(data, res.status));
-          e.fromApi = true; // jawaban resmi dari server: jangan coba endpoint lain
-          throw e;
-        }
-        if (typeof data !== "object" || data === null) {
-          throw new Error("Respons tidak valid");
-        }
-        return data;
-      } catch (err) {
-        lastErr = err;
-        if (!err.fromApi && !/Batas laju/.test(err.message) && url.startsWith(DIRECT_API)) {
-          sessionStorage.setItem("xsmail_direct_blocked", String(Date.now())); // kemungkinan CORS
-        }
-        if (err.fromApi || /Batas laju/.test(err.message)) break;
-      }
+    lastReqAt = Date.now();
+    persistRateState();
+    const res = await fetch(`${PROXY_API}${pathAndQuery}`, {
+      method, headers: { Accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(20000)
+    });
+    if (res.status === 429) {
+      const secs = parseInt(res.headers.get("retry-after") || "", 10) || 10;
+      rateLimitUntil = Date.now() + secs * 1000;
+      if (attempt < 1) return await callCatchmailRaw(pathAndQuery, method, attempt + 1);
+      throw new Error(`Batas laju terlampaui, tunggu ${secs} detik`);
     }
-    throw lastErr || new Error("Gagal terhubung ke API");
+    if (res.status === 204) return {};
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(apiErrorMessage(data, res.status));
+    if (!data) throw new Error("Respons tidak valid");
+    return data;
   } finally {
-    // setiap request mengundur jadwal cek otomatis berikutnya
     nextPollAt = Date.now() + POLL_MS;
   }
 }
 
-// ---- Jalur cepat: ambil isi pesan lewat jalur kedua (proxy) yang batas lajunya terpisah
-// dari jalur utama (langsung ke CatchMail). Jadi isi pesan bisa diambil SEKETIKA tanpa
-// menunggu jeda 20 detik dari pengecekan daftar pesan.
-let proxyUntil = 0;
+// Ambil isi pesan langsung (tanpa antre), simpan ke cache
 async function fetchDetailFast(email, id) {
-  if (directBlocked() || Date.now() < proxyUntil) return null; // jalur kedua sibuk / tidak terpisah
   const key = `${email}|${id}`;
   if (detailCache.has(key)) return detailCache.get(key);
-  proxyUntil = Date.now() + SPACING_MS; // reservasi jatah jalur proxy
   try {
-    const res = await fetch(`${PROXY_API}/message/${encodeURIComponent(id)}?mailbox=${encodeURIComponent(email)}`, {
-      headers: { Accept: "application/json" },
-      cache: "no-store"
-    });
-    if (res.status === 429) {
-      const ra = parseInt(res.headers.get("retry-after") || "", 10);
-      proxyUntil = Date.now() + (Number.isFinite(ra) && ra > 0 ? ra : 20) * 1000;
-      return null;
-    }
-    if (!res.ok) { proxyUntil = 0; return null; }
+    const res = await fetch(`${PROXY_API}/message/${encodeURIComponent(id)}?mailbox=${encodeURIComponent(email)}`, { cache: "no-store" });
+    if (!res.ok) return null;
     const d = await res.json();
-    if (!d || typeof d !== "object") return null;
     saveDetail(key, d);
     return d;
   } catch {
-    proxyUntil = 0;
     return null;
   }
 }
@@ -715,7 +652,7 @@ function renderDetail() {
             const url = a.download_url
               ? a.download_url.startsWith("http")
                 ? a.download_url
-                : `${DIRECT_API.replace(/\/api\/v1$/, "")}${a.download_url}`
+                : a.download_url
               : "";
             const label = `${escapeHtml(a.filename || "lampiran")} (${a.size ?? 0} B)`;
             return url
@@ -861,8 +798,8 @@ refreshBtn.addEventListener("click", () => {
     const wait = cd > 0 ? ` Saat ini harus menunggu ${cd} detik.` : "";
     showRefreshWarn(
       fastClicks >= 4
-        ? `⚠️ Terlalu cepat! Kamu sudah klik ${fastClicks + 1}x beruntun. CatchMail hanya mengizinkan 1 permintaan per 20 detik, jadi klik berulang hanya diantre dan bisa kena batas laju (HTTP 429).${wait}`
-        : `⚠️ Klik kamu terlalu cepat! CatchMail membatasi 1 permintaan per 20 detik, permintaan akan diantre dan mungkin tertunda.${wait}`
+        ? `⚠️ Terlalu cepat! Kamu sudah klik ${fastClicks + 1}x beruntun. Server membatasi jumlah permintaan, jadi klik berulang hanya diantre dan bisa kena batas laju (HTTP 429).${wait}`
+        : `⚠️ Klik kamu terlalu cepat! Server membatasi jumlah permintaan, permintaan akan diantre dan mungkin tertunda.${wait}`
     );
   }
   loadMailbox(false, true);

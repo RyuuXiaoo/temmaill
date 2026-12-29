@@ -58,7 +58,7 @@
 
         <div class="status-row">
           <span class="status-dot" id="statusDot"></span>
-          <span id="statusText">Online • cek otomatis tiap 20 detik</span>
+          <span id="statusText">Online • cek otomatis tiap 5 detik</span>
         </div>
 
         <div class="notice-text" id="noticeText" role="status" aria-live="polite"></div>
@@ -113,15 +113,14 @@
           <button type="button" id="backFromDocsBtn" class="comic-btn btn-small btn-green">← Kembali</button>
         </div>
         <p class="docs-lead">
-          API publik tanpa API key. Endpoint di sini terhubung langsung ke CatchMail, jadi <strong>format respons, field (termasuk <code>id</code>), kode status, dan error-nya sama persis</strong> dengan CatchMail. Cukup ganti base URL <code>https://api.catchmail.io</code> menjadi <strong id="baseUrlText">domain kamu</strong>.
-        </p>
+          API publik tanpa API key. Gunakan <code>/api/v1/mailbox?address=</code> untuk daftar pesan dan <code>/api/v1/message/{id}?mailbox=</code> untuk isi pesan.</p>
 
         <div class="docs-section">
           <h3>1. Base URL &amp; Autentikasi</h3>
           <pre class="docs-code">Base URL : {{BASE}}/api/v1
 API Key  : Tidak diperlukan
 Domain   : xs-pedia.cyou, xs-pedia.cv, xs-pedia.web.id
-Batas    : 1 permintaan per 20 detik (HTTP 429 + header Retry-After)
+Batas    : 60 permintaan per menit (HTTP 429 + header Retry-After)
 Alias    : {{BASE}}/api/catchmail/... (sama, untuk kode lama)</pre>
         </div>
 
@@ -279,11 +278,11 @@ print(r.status_code)  # 204 = berhasil</pre>
         <div class="docs-section">
           <h3>7. Domain Kustom (DNS)</h3>
           <p class="docs-note">
-            Pastikan DNS domain <code>xs-pedia.cyou</code>, <code>xs-pedia.cv</code>, dan <code>xs-pedia.web.id</code> memiliki record MX ke CatchMail agar email masuk ke kotak masuk:
+            Pastikan DNS domain <code>xs-pedia.cyou</code>, <code>xs-pedia.cv</code>, dan <code>xs-pedia.web.id</code> memiliki record MX ke server email agar email masuk ke kotak masuk:
           </p>
           <pre class="docs-code">Tipe     : MX
 Host     : @ (atau subdomain)
-Nilai    : smtp.catchmail.io
+Nilai    : mx.freedomainmail.com
 Prioritas: 10
 TTL      : 3600</pre>
           <p class="docs-note">Perubahan DNS bisa memakan waktu hingga 24-48 jam, biasanya hanya hitungan menit. Alamat apa pun di domain tersebut bisa dipakai (support@, test@, user123@, dst). Alamat dengan tag <code>+</code> berbagi kotak surat dasar; kodekan tanda plus sebagai <code>%2B</code> di parameter kueri. Siapa pun yang tahu alamatnya bisa membaca dan menghapus pesan, jadi gunakan data sintetis.</p>
@@ -291,9 +290,9 @@ TTL      : 3600</pre>
 
         <div class="docs-section">
           <h3>8. Penanganan Kesalahan</h3>
-          <p class="docs-note">Error memakai format yang sama dengan CatchMail. Pada HTTP 429, tunggu sebanyak detik di header <code>Retry-After</code>.</p>
+          <p class="docs-note">Error memakai format yang sama dengan server email. Pada HTTP 429, tunggu sebanyak detik di header <code>Retry-After</code>.</p>
           <pre class="docs-code">{
-  "detail": "Batas laju terlampaui: 1 permintaan per 20 detik"
+  "detail": "Batas laju terlampaui: 60 permintaan per menit"
 }</pre>
           <table class="docs-table">
             <thead><tr><th>Kode</th><th>Deskripsi</th></tr></thead>
@@ -303,7 +302,7 @@ TTL      : 3600</pre>
               <tr><td><code>400</code></td><td>Permintaan buruk, parameter tidak valid</td></tr>
               <tr><td><code>404</code></td><td>Pesan atau lampiran tidak ditemukan. Kotak masuk kosong mengembalikan 200</td></tr>
               <tr><td><code>429</code></td><td>Batas laju terlampaui, perlambat permintaan</td></tr>
-              <tr><td><code>500</code> / <code>502</code></td><td>Kesalahan server atau CatchMail tidak terjangkau, coba lagi nanti</td></tr>
+              <tr><td><code>500</code> / <code>502</code></td><td>Kesalahan server atau server email tidak terjangkau, coba lagi nanti</td></tr>
             </tbody>
           </table>
         </div>

@@ -2,11 +2,11 @@
   "rewrites": [
     {
       "source": "/api/catchmail/(.*)",
-      "destination": "/api/catchmail"
+      "destination": "/api/mail"
     },
     {
       "source": "/api/v1/(.*)",
-      "destination": "/api/catchmail"
+      "destination": "/api/mail"
     },
     {
       "source": "/((?!api/).*)",

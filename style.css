@@ -766,3 +766,9 @@ body {
   #mailboxView > .comic-card { margin: 0; }
   #mailboxView .generator-box { position: sticky; top: 16px; }
 }
+
+/* ===== Pilih & hapus banyak pesan ===== */
+.bulk-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.bulk-select { display: flex; align-items: center; gap: 10px; flex-basis: 100%; padding: 0 14px; font-size: 12px; font-weight: 700; cursor: pointer; }
+.bulk-bar .comic-btn { flex: 1; }
+.msg-check { flex: 0 0 auto; width: 20px; height: 20px; margin: 0; accent-color: var(--ink); cursor: pointer; }

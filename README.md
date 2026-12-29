@@ -8,9 +8,10 @@
 2. Buat API key baru (Manage -> API).
 3. Vercel -> Settings -> Environment Variables:
    - `FDM_API_KEY` = key tadi
-   - `DOMAINS` (opsional) = domain dipisah koma
+   - `HIDDEN_DOMAINS` (opsional) = domain yang disembunyikan, dipisah koma (default `xs-pedia.web.id`)
+   - `DOMAINS` (opsional) = daftar cadangan kalau API domain gagal
 4. Upload / push, lalu Redeploy.
 
-Mengganti daftar domain: ubah `DOMAINS` di env DAN di baris `DOMAINS` pada app.js (serta pilihan di index.html).
+Daftar domain muncul otomatis dari akun freedomainmail (`GET /domains`). Cukup tambah dan verifikasi domain di dashboard, tidak perlu mengubah kode.
 
 Pesan masuk dicek otomatis tiap 5 detik. Batas 60 request/menit dipakai bersama semua pengunjung.

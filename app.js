@@ -1,7 +1,9 @@
 const BASE_URL = window.location.origin;
 const PROXY_API = "/api/v1"; // relatif: selalu ke domain yang sama (tanpa CORS)
-const DOMAINS = ["xs-pedia.cyou", "xs-pedia.cv", "xs-pedia.web.id"];
-const DEFAULT_DOMAIN = DOMAINS[0];
+const LS_DOMAINS = "xsmail_domains_v1";
+let DOMAINS = [];          // diisi otomatis dari server (/api/v1/domains)
+let HIDDEN_DOMAINS = [];
+const isUsableDomain = (d) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d || "") && !HIDDEN_DOMAINS.includes(d);
 const STORAGE_ADDR = "pow_catchmail_addr";
 
 const navMailBtn = document.getElementById("navMailBtn");
@@ -91,7 +93,37 @@ function randInt(max) {
 
 function currentDomain() {
   const v = domainSelect.value;
-  return DOMAINS.includes(v) ? v : DEFAULT_DOMAIN;
+  return v || DOMAINS[0] || "";
+}
+
+function setDomainOptions(list) {
+  const keep = domainSelect.value;
+  domainSelect.replaceChildren(...list.map((d) => new Option(d, d)));
+  if (keep && isUsableDomain(keep)) selectDomain(keep);
+}
+
+function selectDomain(domain) {
+  if (![...domainSelect.options].some((o) => o.value === domain)) domainSelect.add(new Option(domain, domain));
+  domainSelect.value = domain;
+}
+
+function useDomains(data) {
+  HIDDEN_DOMAINS = data.hidden || [];
+  DOMAINS = data.domains;
+  setDomainOptions(DOMAINS);
+}
+
+async function loadDomains() {
+  try {
+    const res = await fetch(`${PROXY_API}/domains`, { cache: "no-store", signal: AbortSignal.timeout(10000) });
+    const data = await res.json();
+    if (!res.ok || !data.domains?.length) throw new Error();
+    useDomains(data);
+    localStorage.setItem(LS_DOMAINS, JSON.stringify(data));
+    fillDocs();
+  } catch {
+    if (!DOMAINS.length) setNotice("Gagal memuat daftar domain, coba muat ulang halaman.", "err");
+  }
 }
 
 function parseAddressFromPath() {
@@ -101,7 +133,7 @@ function parseAddressFromPath() {
     const clean = rawPath.trim().toLowerCase();
     const parts = clean.split("@");
     const user = (parts[0] || "").replace(/[^a-z0-9._+-]/g, "");
-    const dom = DOMAINS.includes(parts[1]) ? parts[1] : currentDomain();
+    const dom = isUsableDomain(parts[1]) ? parts[1] : currentDomain();
     if (user) {
       return `${user}@${dom}`;
     }
@@ -118,11 +150,13 @@ function applyEmail(email, updateUrl = false) {
   const clean = email.trim().toLowerCase();
   const user = (clean.split("@")[0] || "").replace(/[^a-z0-9._+-]/g, "") || randomUsername();
   const wanted = clean.split("@")[1];
-  const domain = DOMAINS.includes(wanted) ? wanted : currentDomain();
+  const domain = isUsableDomain(wanted) ? wanted : currentDomain();
+  if (!domain) return;
+  if (`${user}@${domain}` !== currentEmail) checkedIds.clear();
   currentEmail = `${user}@${domain}`;
 
   usernameInput.value = user;
-  domainSelect.value = domain;
+  selectDomain(domain);
   activeEmailText.textContent = currentEmail;
   localStorage.setItem(STORAGE_ADDR, currentEmail);
 
@@ -465,6 +499,21 @@ function findOtp(m) {
 }
 
 const inboxBox = document.querySelector(".inbox-box");
+const bulkBar = document.getElementById("bulkBar");
+const selectAllBox = document.getElementById("selectAllBox");
+const selectCount = document.getElementById("selectCount");
+const deleteSelectedBtn = document.getElementById("deleteSelectedBtn");
+const clearAllBtn = document.getElementById("clearAllBtn");
+const checkedIds = new Set();   // pesan yang dicentang
+
+function updateBulkBar() {
+  const n = checkedIds.size;
+  bulkBar.classList.toggle("hidden", !messages.length || !!selectedId);
+  selectAllBox.checked = n > 0 && n === messages.length;
+  selectAllBox.indeterminate = n > 0 && n < messages.length;
+  selectCount.textContent = n ? `${n} dipilih` : "Pilih semua";
+  deleteSelectedBtn.disabled = !n;
+}
 
 function renderList() {
   renderDocsLive();
@@ -473,6 +522,8 @@ function renderList() {
   }
   inboxBox.classList.toggle("reading", !!selectedId);
   detailPanel.classList.toggle("hidden", !selectedId);
+  for (const id of checkedIds) if (!messages.some((m) => m.id === id)) checkedIds.delete(id);
+  updateBulkBar();
   if (!messages.length) {
     messageListEl.innerHTML = `
       <div class="waiting-state">
@@ -492,6 +543,7 @@ function renderList() {
     const otp = findOtp(m);
     return `
       <div class="msg-row" data-id="${escapeAttr(m.id)}" role="button" tabindex="0">
+        <input type="checkbox" class="msg-check" aria-label="Pilih pesan" ${checkedIds.has(m.id) ? "checked" : ""} />
         <span class="msg-avatar">${escapeHtml(name.charAt(0).toUpperCase())}</span>
         <span class="msg-main">
           <span class="msg-row-top">
@@ -511,6 +563,12 @@ function renderList() {
     });
   });
   messageListEl.querySelectorAll(".msg-row").forEach((row) => {
+    const box = row.querySelector(".msg-check");
+    box.addEventListener("click", (e) => e.stopPropagation());
+    box.addEventListener("change", () => {
+      box.checked ? checkedIds.add(row.dataset.id) : checkedIds.delete(row.dataset.id);
+      updateBulkBar();
+    });
     row.addEventListener("click", () => openDetail(row.dataset.id));
     row.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target === row) openDetail(row.dataset.id); });
   });
@@ -680,7 +738,7 @@ function closeDetail() {
 const LS_DEL = "xsmail_pending_del_v1";
 let pendingDeletes = lsGet(LS_DEL, []);
 let deleteWorkerRunning = false;
-const isPendingDelete = (email, id) => pendingDeletes.some((d) => d.email === email && d.id === id);
+const isPendingDelete = (email, id) => pendingDeletes.some((d) => d.email === email && (d.id === id || d.ids?.includes(id)));
 
 async function processDeletes() {
   if (deleteWorkerRunning) return;
@@ -689,10 +747,16 @@ async function processDeletes() {
     while (pendingDeletes.length) {
       const item = pendingDeletes[0];
       try {
-        const q = `/message/${encodeURIComponent(item.id)}?mailbox=${encodeURIComponent(item.email)}`;
+        const q = item.ids
+          ? `/mailbox?address=${encodeURIComponent(item.email)}`   // hapus semua: 1 request saja
+          : `/message/${encodeURIComponent(item.id)}?mailbox=${encodeURIComponent(item.email)}`;
         await callCatchmail(q, "DELETE");
         pendingDeletes.shift();
       } catch (err) {
+        if (/Batas laju/.test(err.message)) {   // tunggu, jangan dibuang
+          await sleep(Math.max(3000, cooldownLeftMs()));
+          continue;
+        }
         item.tries = (item.tries || 0) + 1;
         if (/tidak ditemukan|not found|404/i.test(err.message) || item.tries >= 5) {
           pendingDeletes.shift();
@@ -723,6 +787,41 @@ function deleteMessage() {
   setNotice("Pesan dihapus.", "ok");
   processDeletes();
 }
+
+function removeMessages(ids, all = false) {
+  const email = currentEmail;
+  if (all) pendingDeletes.push({ email, ids, tries: 0 });
+  else ids.forEach((id) => pendingDeletes.push({ email, id, tries: 0 }));
+  lsSet(LS_DEL, pendingDeletes);
+  ids.forEach((id) => { dropDetail(`${email}|${id}`); checkedIds.delete(id); });
+  messages = messages.filter((m) => !ids.includes(m.id));
+  saveList(email, messages);
+  inboxMeta.textContent = `${messages.length} pesan • ${new Date().toLocaleTimeString("id-ID")}`;
+  renderList();
+  setNotice(`${ids.length} pesan dihapus.`, "ok");
+  processDeletes();
+}
+
+selectAllBox.addEventListener("change", () => {
+  checkedIds.clear();
+  if (selectAllBox.checked) messages.forEach((m) => checkedIds.add(m.id));
+  renderList();
+});
+
+deleteSelectedBtn.addEventListener("click", async () => {
+  const email = currentEmail;
+  const ids = [...checkedIds];
+  if (!ids.length) return;
+  const ok = await confirmComic(`HAPUS ${ids.length} PESAN?`, "Pesan yang dipilih bakal lenyap selamanya!");
+  if (ok && email === currentEmail) removeMessages(ids);
+});
+
+clearAllBtn.addEventListener("click", async () => {
+  const email = currentEmail;
+  if (!messages.length) return;
+  const ok = await confirmComic("HAPUS SEMUA?", "Semua pesan di kotak masuk ini bakal lenyap selamanya!");
+  if (ok && email === currentEmail && messages.length) removeMessages(messages.map((m) => m.id), true);
+});
 
 function escapeHtml(s) {
   return String(s ?? "")
@@ -855,14 +954,23 @@ if (window.location.hash === "#api-docs" || window.location.hash === "#gmail-doc
   switchPage("docs", false);
 }
 
-const urlEmail = parseAddressFromPath();
-const savedEmail = localStorage.getItem(STORAGE_ADDR);
-if (urlEmail) {
-  applyEmail(urlEmail, false);
-} else if (savedEmail && savedEmail.includes("@")) {
-  applyEmail(savedEmail, false);
-} else {
-  applyEmail(`${randomUsername()}@${DEFAULT_DOMAIN}`, false);
+async function start() {
+  const cached = lsGet(LS_DOMAINS, null);
+  if (cached?.domains?.length) {
+    useDomains(cached);
+    loadDomains();            // perbarui di latar belakang
+  } else {
+    await loadDomains();
+  }
+  const urlEmail = parseAddressFromPath();
+  const savedEmail = localStorage.getItem(STORAGE_ADDR);
+  if (urlEmail) {
+    applyEmail(urlEmail, false);
+  } else if (savedEmail && savedEmail.includes("@")) {
+    applyEmail(savedEmail, false);
+  } else {
+    applyEmail(`${randomUsername()}@${currentDomain()}`, false);
+  }
 }
 
 // Ticker 1 detik: hitung mundur real-time + jadwal cek otomatis
@@ -904,14 +1012,24 @@ const baseUrlText = document.getElementById("baseUrlText");
 if (baseUrlText) baseUrlText.textContent = window.location.origin;
 
 // Ganti placeholder {{BASE}} di dokumentasi dengan domain yang sedang dipakai
-(function fillDocsBase() {
-  const walker = document.createTreeWalker(docsView, NodeFilter.SHOW_TEXT);
-  const nodes = [];
-  while (walker.nextNode()) nodes.push(walker.currentNode);
-  nodes.forEach((n) => {
-    if (n.nodeValue.includes("{{BASE}}")) n.nodeValue = n.nodeValue.split("{{BASE}}").join(window.location.origin);
+let docsNodes = null;
+function fillDocs() {
+  if (!docsNodes) {
+    const walker = document.createTreeWalker(docsView, NodeFilter.SHOW_TEXT);
+    docsNodes = [];
+    while (walker.nextNode()) {
+      const n = walker.currentNode;
+      if (n.nodeValue.includes("{{")) docsNodes.push([n, n.nodeValue]);
+    }
+  }
+  docsNodes.forEach(([n, tpl]) => {
+    n.nodeValue = tpl
+      .split("{{BASE}}").join(window.location.origin)
+      .split("{{DOMAINS}}").join(DOMAINS.join(", ") || "-")
+      .split("{{DOMAIN}}").join(DOMAINS[0] || "domainkamu.com");
   });
-})();
+}
+fillDocs();
 
 // Tab cURL / JavaScript / Python di dokumentasi
 document.querySelectorAll(".code-tabs").forEach((box) => {
@@ -934,8 +1052,10 @@ const confirmModal = document.getElementById("confirmModal");
 const confirmOkBtn = document.getElementById("confirmOkBtn");
 const confirmCancelBtn = document.getElementById("confirmCancelBtn");
 
-function confirmComic() {
+function confirmComic(title = "HAPUS PESAN?", text = "Pesan ini bakal lenyap selamanya dan nggak bisa dibalikin lagi!") {
   return new Promise((resolve) => {
+    confirmModal.querySelector(".modal-title").textContent = title;
+    confirmModal.querySelector(".modal-text").textContent = text;
     // Pastikan modal berada langsung di body agar tidak terpengaruh posisi parent/scroll
     if (confirmModal.parentElement !== document.body) {
       document.body.appendChild(confirmModal);
@@ -968,3 +1088,5 @@ function confirmComic() {
     document.addEventListener("keydown", onKey);
   });
 }
+
+start();

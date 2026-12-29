@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bangers&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=8" />
+  <link rel="stylesheet" href="style.css?v=9" />
 </head>
 <body>
   <div class="page-wrap">
@@ -60,7 +60,11 @@
         <div class="notice-text" id="noticeText" role="status" aria-live="polite"></div>
       </section>
 
-      <section class="comic-card inbox-box">
+      <details class="comic-card api-drop"><summary>PAKAI DOMAIN SENDIRI (Cloudflare)</summary>
+<form id="dnsForm"><p class="docs-note">Token: izin Zone &gt; DNS &gt; Edit untuk domain itu saja. Dipakai sekali, tidak disimpan. Minta nilai TXT ke admin.</p>
+<input name="domain" placeholder="domainkamu.com" required><input name="token" type="password" placeholder="Token API Cloudflare" autocomplete="off" required><input name="txt" placeholder="Nilai TXT dari admin (opsional)">
+<button class="comic-btn btn-green">PASANG MX OTOMATIS</button><p id="dnsResult" class="docs-note"></p></form></details>
+<section class="comic-card inbox-box">
         <div class="inbox-header">
           <div class="inbox-title-group">
             <span class="mail-icon" aria-hidden="true">📬</span>
@@ -117,201 +121,30 @@
           <h2 class="inbox-title">DOKUMENTASI API</h2>
           <button type="button" id="backFromDocsBtn" class="comic-btn btn-small btn-green">← Kembali</button>
         </div>
-        <p class="docs-lead">
-          API publik tanpa API key. Gunakan <code>/api/v1/mailbox?address=</code> untuk daftar pesan dan <code>/api/v1/message/{id}?mailbox=</code> untuk isi pesan.</p>
+        <p class="docs-lead">Tanpa API key. Base URL: <code>{{BASE}}/api/v1</code></p>
+<details class="api-drop"><summary>1. Daftar domain</summary><h4 class="docs-sub">Contoh Request</h4><pre class="docs-code">curl "{{BASE}}/api/v1/domains"</pre><h4 class="docs-sub">Contoh Respons</h4><pre class="docs-code">{ "domains": ["{{DOMAIN}}"], "hidden": [] }</pre></details>
+<details class="api-drop"><summary>2. Buat email (nama &amp; domain sendiri)</summary><h4 class="docs-sub">Contoh Request</h4><pre class="docs-code">curl "{{BASE}}/api/v1/create?name=budi&amp;domain={{DOMAIN}}"</pre><h4 class="docs-sub">Contoh Respons</h4><pre class="docs-code">{ "email": "budi@{{DOMAIN}}", "name": "budi", "domain": "{{DOMAIN}}" }</pre></details>
+<details class="api-drop"><summary>3. Buat email acak (jeda 15 detik)</summary><h4 class="docs-sub">Contoh Request</h4><pre class="docs-code">curl "{{BASE}}/api/v1/create?name=random&amp;domain=random"</pre><h4 class="docs-sub">Contoh Respons</h4><pre class="docs-code">{ "email": "k3j9x0qp2a@{{DOMAIN}}", "name": "k3j9x0qp2a", "domain": "{{DOMAIN}}" }
 
-        <div class="docs-section">
-          <h3>1. Base URL &amp; Autentikasi</h3>
-          <pre class="docs-code">Base URL : {{BASE}}/api/v1
-API Key  : Tidak diperlukan
-Domain   : {{DOMAINS}}
-Batas    : 60 permintaan per menit (HTTP 429 + header Retry-After)
-Alias    : {{BASE}}/api/catchmail/... (sama, untuk kode lama)</pre>
-        </div>
-
-        <div class="docs-section">
-          <h3>2. Daftar Pesan Kotak Surat</h3>
-          <div class="endpoint-item">
-            <span class="badge-get">GET</span><code>/api/v1/mailbox</code>
-            <p>Mengambil semua pesan untuk alamat email tertentu. Setiap pesan punya <strong>id</strong> yang dipakai untuk membuka, mengunduh lampiran, atau menghapus pesan.</p>
-          </div>
-          <table class="docs-table">
-            <thead><tr><th>Nama</th><th>Tipe</th><th>Wajib</th><th>Deskripsi</th></tr></thead>
-            <tbody>
-              <tr><td><code>address</code></td><td>string</td><td>✓</td><td>Alamat email lengkap (contoh: test@{{DOMAIN}})</td></tr>
-              <tr><td><code>page</code></td><td>integer</td><td>-</td><td>Nomor halaman (default: 1)</td></tr>
-              <tr><td><code>page_size</code></td><td>integer</td><td>-</td><td>Jumlah pesan per halaman (default 50, maksimum 100)</td></tr>
-            </tbody>
-          </table>
-          <div class="code-tabs">
-            <div class="detail-tabs">
-              <button type="button" class="tab-pill active" data-tab="curl">cURL</button>
-              <button type="button" class="tab-pill" data-tab="js">JavaScript</button>
-              <button type="button" class="tab-pill" data-tab="py">Python</button>
-            </div>
-            <pre class="docs-code" data-panel="curl">curl "{{BASE}}/api/v1/mailbox?address=test@{{DOMAIN}}"</pre>
-            <pre class="docs-code hidden" data-panel="js">const res = await fetch(
-  "{{BASE}}/api/v1/mailbox?address=" + encodeURIComponent("test@{{DOMAIN}}")
-);
-const data = await res.json();
-console.log(data.messages[0].id); // id pesan terbaru</pre>
-            <pre class="docs-code hidden" data-panel="py">import requests
-
-r = requests.get("{{BASE}}/api/v1/mailbox",
-                 params={"address": "test@{{DOMAIN}}"})
-data = r.json()
-print(data["messages"][0]["id"])  # id pesan terbaru</pre>
-          </div>
-          <h4 class="docs-sub">Respons</h4>
-          <pre class="docs-code">{
-  "address": "test@{{DOMAIN}}",
-  "page": 1,
-  "page_size": 50,
-  "count": 1,
-  "total": 1,
-  "messages": [
-    {
-      "id": "abc123",
-      "mailbox": "test@{{DOMAIN}}",
-      "from": "sender@example.com",
-      "subject": "Selamat datang!",
-      "date": "2024-01-15T10:30:00+00:00",
-      "size": 1234
-    }
-  ]
-}</pre>
-        </div>
-
-        <div class="docs-section">
-          <h3>3. Detail Pesan</h3>
-          <div class="endpoint-item">
-            <span class="badge-get">GET</span><code>/api/v1/message/{id}</code>
-            <p>Mengambil seluruh isi pesan: header, isi (HTML dan teks biasa), dan metadata lampiran.</p>
-          </div>
-          <table class="docs-table">
-            <thead><tr><th>Nama</th><th>Tipe</th><th>Wajib</th><th>Deskripsi</th></tr></thead>
-            <tbody>
-              <tr><td><code>id</code></td><td>string</td><td>✓</td><td>ID pesan (parameter jalur), dari field <code>id</code> di daftar pesan</td></tr>
-              <tr><td><code>mailbox</code></td><td>string</td><td>✓</td><td>Alamat email lengkap</td></tr>
-            </tbody>
-          </table>
-          <div class="code-tabs">
-            <div class="detail-tabs">
-              <button type="button" class="tab-pill active" data-tab="curl">cURL</button>
-              <button type="button" class="tab-pill" data-tab="js">JavaScript</button>
-              <button type="button" class="tab-pill" data-tab="py">Python</button>
-            </div>
-            <pre class="docs-code" data-panel="curl">curl "{{BASE}}/api/v1/message/{message_id}?mailbox=test@{{DOMAIN}}"</pre>
-            <pre class="docs-code hidden" data-panel="js">const id = "abc123"; // dari messages[].id
-const res = await fetch(
-  `{{BASE}}/api/v1/message/${id}?mailbox=` + encodeURIComponent("test@{{DOMAIN}}")
-);
-const msg = await res.json();
-console.log(msg.id, msg.subject, msg.body.text);</pre>
-            <pre class="docs-code hidden" data-panel="py">import requests
-
-msg_id = "abc123"  # dari messages[].id
-r = requests.get(f"{{BASE}}/api/v1/message/{msg_id}",
-                 params={"mailbox": "test@{{DOMAIN}}"})
-msg = r.json()
-print(msg["id"], msg["subject"], msg["body"]["text"])</pre>
-          </div>
-          <h4 class="docs-sub">Respons</h4>
-          <pre class="docs-code">{
+// Terlalu cepat (HTTP 429)
+{ "detail": "Tunggu 12 detik sebelum membuat email lagi" }</pre></details>
+<details class="api-drop"><summary>4. Ambil pesan: SELURUHNYA</summary><h4 class="docs-sub">Contoh Request</h4><pre class="docs-code">curl "{{BASE}}/api/v1/latest?address=budi@{{DOMAIN}}&amp;field=all"</pre><h4 class="docs-sub">Contoh Respons</h4><pre class="docs-code">{
   "id": "abc123",
-  "mailbox": "test@{{DOMAIN}}",
-  "from": "sender@example.com",
-  "to": ["test@{{DOMAIN}}"],
-  "subject": "Selamat datang!",
-  "date": "2024-01-15T10:30:00+00:00",
-  "size": 1234,
-  "headers": { ... },
-  "body": {
-    "text": "Isi teks biasa",
-    "html": "<html>Konten HTML</html>"
-  },
-  "attachments": [
-    {
-      "id": "0",
-      "filename": "dokumen.pdf",
-      "content_type": "application/pdf",
-      "size": 5678,
-      "download_url": "/api/v1/attachment/abc123/0?mailbox=test@{{DOMAIN}}"
-    }
-  ]
-}</pre>
-        </div>
-
-        <div class="docs-section">
-          <h3>4. Unduh Lampiran</h3>
-          <div class="endpoint-item">
-            <span class="badge-get">GET</span><code>/api/v1/attachment/{id}/{index}</code>
-            <p>Lakukan GET ke <code>download_url</code> yang dikembalikan bersama lampiran, dengan base URL <strong>{{BASE}}</strong>. Simpan respons sebagai data biner. Setiap unduhan dihitung terhadap batas permintaan.</p>
-          </div>
-          <pre class="docs-code">curl -o dokumen.pdf "{{BASE}}/api/v1/attachment/abc123/0?mailbox=test@{{DOMAIN}}"</pre>
-        </div>
-
-        <div class="docs-section">
-          <h3>5. Hapus Pesan</h3>
-          <div class="endpoint-item">
-            <span class="badge-delete">DELETE</span><code>/api/v1/message/{id}</code>
-            <p>Menghapus pesan secara permanen. Mengembalikan kode <strong>204 Tidak Ada Konten</strong> jika berhasil. Parameter sama seperti Detail Pesan (<code>id</code> + <code>mailbox</code>).</p>
-          </div>
-          <div class="code-tabs">
-            <div class="detail-tabs">
-              <button type="button" class="tab-pill active" data-tab="curl">cURL</button>
-              <button type="button" class="tab-pill" data-tab="js">JavaScript</button>
-              <button type="button" class="tab-pill" data-tab="py">Python</button>
-            </div>
-            <pre class="docs-code" data-panel="curl">curl -X DELETE "{{BASE}}/api/v1/message/{message_id}?mailbox=test@{{DOMAIN}}"</pre>
-            <pre class="docs-code hidden" data-panel="js">await fetch(
-  `{{BASE}}/api/v1/message/${id}?mailbox=` + encodeURIComponent("test@{{DOMAIN}}"),
-  { method: "DELETE" }
-); // status 204 = berhasil</pre>
-            <pre class="docs-code hidden" data-panel="py">r = requests.delete(f"{{BASE}}/api/v1/message/{msg_id}",
-                    params={"mailbox": "test@{{DOMAIN}}"})
-print(r.status_code)  # 204 = berhasil</pre>
-          </div>
-        </div>
-
-        <div class="docs-section">
-          <h3>6. Pesan di Kotak Masuk Aktif (beserta ID)</h3>
-          <p class="docs-note">Alamat aktif: <code id="docsLiveEmail">-</code>. Ketuk ID untuk menyalin. Daftar ini diambil dari kotak masuk yang sedang terbuka, tanpa request tambahan.</p>
-          <div id="docsLiveList" class="docs-endpoint-list"></div>
-        </div>
-
-        <div class="docs-section">
-          <h3>7. Domain Kustom (DNS)</h3>
-          <p class="docs-note">
-            Pastikan DNS domain <code>{{DOMAINS}}</code> memiliki record MX ke server email agar email masuk ke kotak masuk:
-          </p>
-          <pre class="docs-code">Tipe     : MX
-Host     : @ (atau subdomain)
-Nilai    : mx.freedomainmail.com
-Prioritas: 10
-TTL      : 3600</pre>
-          <p class="docs-note">Perubahan DNS bisa memakan waktu hingga 24-48 jam, biasanya hanya hitungan menit. Alamat apa pun di domain tersebut bisa dipakai (support@, test@, user123@, dst). Alamat dengan tag <code>+</code> berbagi kotak surat dasar; kodekan tanda plus sebagai <code>%2B</code> di parameter kueri. Siapa pun yang tahu alamatnya bisa membaca dan menghapus pesan, jadi gunakan data sintetis.</p>
-        </div>
-
-        <div class="docs-section">
-          <h3>8. Penanganan Kesalahan</h3>
-          <p class="docs-note">Error memakai format yang sama dengan server email. Pada HTTP 429, tunggu sebanyak detik di header <code>Retry-After</code>.</p>
-          <pre class="docs-code">{
-  "detail": "Batas laju terlampaui: 60 permintaan per menit"
-}</pre>
-          <table class="docs-table">
-            <thead><tr><th>Kode</th><th>Deskripsi</th></tr></thead>
-            <tbody>
-              <tr><td><code>200</code></td><td>Sukses</td></tr>
-              <tr><td><code>204</code></td><td>Berhasil (tanpa konten), untuk operasi DELETE</td></tr>
-              <tr><td><code>400</code></td><td>Permintaan buruk, parameter tidak valid</td></tr>
-              <tr><td><code>404</code></td><td>Pesan atau lampiran tidak ditemukan. Kotak masuk kosong mengembalikan 200</td></tr>
-              <tr><td><code>429</code></td><td>Batas laju terlampaui, perlambat permintaan</td></tr>
-              <tr><td><code>500</code> / <code>502</code></td><td>Kesalahan server atau server email tidak terjangkau, coba lagi nanti</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
+  "from": "no-reply@toko.com",
+  "subject": "Verifikasi akun",
+  "code": "482913",
+  "text": "Kode kamu 482913 ...",
+  "html": "&lt;p&gt;...&lt;/p&gt;",
+  "links": ["https://toko.com/verify?token=xyz"]
+}</pre></details>
+<details class="api-drop"><summary>5. Ambil pesan: LINK saja</summary><h4 class="docs-sub">Contoh Request</h4><pre class="docs-code">curl "{{BASE}}/api/v1/latest?address=budi@{{DOMAIN}}&amp;field=link"</pre><h4 class="docs-sub">Contoh Respons</h4><pre class="docs-code">{
+  "link": "https://toko.com/verify?token=xyz",
+  "links": ["https://toko.com/verify?token=xyz"]
+}</pre></details>
+<details class="api-drop"><summary>6. Ambil pesan: KODE saja</summary><h4 class="docs-sub">Contoh Request</h4><pre class="docs-code">curl "{{BASE}}/api/v1/latest?address=budi@{{DOMAIN}}&amp;field=code"</pre><h4 class="docs-sub">Contoh Respons</h4><pre class="docs-code">{ "code": "482913" }</pre></details>
+<details class="api-drop"><summary>7. Daftar semua pesan</summary><h4 class="docs-sub">Contoh Request</h4><pre class="docs-code">curl "{{BASE}}/api/v1/mailbox?address=budi@{{DOMAIN}}"</pre><h4 class="docs-sub">Contoh Respons</h4><pre class="docs-code">{ "messages": [ { "id": "abc123", "subject": "Verifikasi akun" } ], "total": 1 }</pre></details>
+<details class="api-drop"><summary>8. Hapus pesan</summary><h4 class="docs-sub">Contoh Request</h4><pre class="docs-code">curl -X DELETE "{{BASE}}/api/v1/message/abc123?mailbox=budi@{{DOMAIN}}"</pre><h4 class="docs-sub">Contoh Respons</h4><pre class="docs-code">HTTP 204 (tanpa isi)</pre></details>
+</section>
     </div>
   </div>
 
@@ -327,6 +160,6 @@ TTL      : 3600</pre>
     </div>
   </div>
 
-  <script src="app.js?v=8"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>

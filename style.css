@@ -772,3 +772,7 @@ body {
 .bulk-select { display: flex; align-items: center; gap: 10px; flex-basis: 100%; padding: 0 14px; font-size: 12px; font-weight: 700; cursor: pointer; }
 .bulk-bar .comic-btn { flex: 1; }
 .msg-check { flex: 0 0 auto; width: 20px; height: 20px; margin: 0; accent-color: var(--ink); cursor: pointer; }
+
+.api-drop{border:2.5px solid var(--ink);border-radius:12px;background:var(--white);padding:10px 12px;margin:10px 0}
+.api-drop summary{font-weight:700;cursor:pointer}
+#dnsForm input{display:block;width:100%;margin:6px 0;padding:8px;border:2.5px solid var(--ink);border-radius:8px;font:inherit}

@@ -1090,3 +1090,18 @@ function confirmComic(title = "HAPUS PESAN?", text = "Pesan ini bakal lenyap sel
 }
 
 start();
+
+// Pasang MX/TXT otomatis untuk domain milik pengunjung
+document.getElementById("dnsForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.target, out = document.getElementById("dnsResult");
+  out.textContent = "Memasang DNS...";
+  try {
+    const res = await fetch(`${PROXY_API}/domain-setup`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+    const data = await res.json();
+    out.textContent = res.ok ? data.message : data.detail;
+    if (res.ok) form.token.value = "";
+  } catch {
+    out.textContent = "Gagal menghubungi server";
+  }
+});

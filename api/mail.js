@@ -1,11 +1,24 @@
 // Adapter server: Free Domain Mail -> format yang dipakai web. API key hanya ada di server.
 const BASE = "https://freedomainmail.com/api/v1";
-const DOMAINS = (process.env.DOMAINS || "xs-pedia.cyou,xs-pedia.cv,xs-pedia.web.id")
-  .split(",").map((d) => d.trim().toLowerCase()).filter(Boolean);
+const parseList = (v) => v.split(",").map((d) => d.trim().toLowerCase()).filter(Boolean);
+// Daftar domain diambil otomatis dari akun freedomainmail. Ini hanya cadangan kalau API gagal.
+const FALLBACK = parseList(process.env.DOMAINS || "xs-pedia.cyou,xs-pedia.cv,satoru.my.id");
+// Domain yang sengaja tidak ditampilkan
+const HIDDEN = parseList(process.env.HIDDEN_DOMAINS ?? "xs-pedia.web.id");
 const cache = new Map(); // hemat jatah 60 request/menit (dipakai bersama semua pengunjung)
 
 const fail = (res, status, detail) => res.status(status).json({ detail });
-const allowed = (a) => /^[a-z0-9._+-]+@[a-z0-9.-]+$/.test(a) && DOMAINS.includes(a.split("@")[1]);
+// Domain tidak difilter lagi: API key sudah membatasi ke domain milik akun sendiri
+const allowed = (a) => /^[a-z0-9._+-]+@[a-z0-9.-]+$/.test(a) && !HIDDEN.includes(a.split("@")[1]);
+
+async function listDomains() {
+  let found = [];
+  try {
+    const data = await upstream("/domains", "GET", 60000);
+    found = (data.domains || []).map((d) => String(d?.domain || d).toLowerCase());
+  } catch {}
+  return (found.length ? found : FALLBACK).filter((d) => !HIDDEN.includes(d));
+}
 
 async function upstream(path, method = "GET", ttl = 0) {
   const hit = cache.get(path);
@@ -35,7 +48,8 @@ const toList = (m) => [m.to ?? m.recipient ?? m.address].flat().map(addr).filter
 const summary = (m, mailbox) => ({
   id: String(m.id),
   mailbox,
-  from: m.from_name && addr(m.from) ? `${m.from_name} <${addr(m.from)}>` : addr(m.from ?? m.sender ?? m.from_address),
+  code: m.code || m.otp || undefined,
+  from: (m.from_name || m.sender_name || m.from?.name) && addr(m.from) ? `${m.from_name || m.sender_name || m.from?.name} <${addr(m.from)}>` : addr(m.from ?? m.sender ?? m.from_address),
   subject: m.subject || "",
   date: m.received_at || m.date || m.created_at,
   size: m.size ?? 0
@@ -54,6 +68,9 @@ export default async function handler(req, res) {
     const url = new URL(req.url, "http://localhost");
     let path = url.pathname.replace(/^\/api\/(mail|catchmail|v1)/, "").replace(/\/+$/, "");
     if (!path && url.searchParams.get("path")) path = "/" + url.searchParams.get("path");
+    if (path === "/domains" && req.method === "GET") {
+      return res.status(200).json({ domains: await listDomains(), hidden: HIDDEN });
+    }
     const mailbox = (url.searchParams.get("address") || url.searchParams.get("mailbox") || "").toLowerCase();
     if (!allowed(mailbox)) return fail(res, 400, "Alamat tidak valid atau domain tidak didukung");
     const q = `address=${encodeURIComponent(mailbox)}`;
